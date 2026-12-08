@@ -1,0 +1,20 @@
+.connection-notice {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 1000;
+  display: grid;
+  gap: 6px;
+  width: min(390px, calc(100vw - 32px));
+  padding: 16px 18px;
+  color: #81462E;
+  background: #FCF1E9;
+  border: 1px solid #E8C8B5;
+  border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(57, 47, 42, 0.12);
+  font-size: 13px;
+}
+
+.connection-notice span {
+  line-height: 1.5;
+}

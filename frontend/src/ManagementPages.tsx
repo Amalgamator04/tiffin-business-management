@@ -1,0 +1,448 @@
+import { useState } from 'react';
+import { Pencil, Plus, X } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from './api';
+
+type CustomerRecord = {
+  id: string;
+  customer_code: string;
+  name: string;
+  display_name: string;
+  phone_number: string;
+  alternate_phone: string;
+  address: string;
+  area: string;
+  distinguishing_label: string;
+  notes: string;
+  is_active: boolean;
+};
+
+type CustomerForm = Omit<CustomerRecord, 'id' | 'customer_code'>;
+
+type OrderRecord = {
+  id: string;
+  customer: string;
+  customer_name: string;
+  order_date: string;
+  breakfast_amount: string;
+  lunch_amount: string;
+  extra_amount: string;
+  remarks: string;
+  billing_status: string;
+};
+
+type OrderForm = Pick<
+  OrderRecord,
+  'customer' | 'order_date' | 'breakfast_amount' | 'lunch_amount' | 'extra_amount' | 'remarks'
+>;
+
+type ListResponse<T> = T[] | { results: T[] };
+
+function listItems<T>(data: ListResponse<T> | undefined): T[] {
+  if (!data) return [];
+  return Array.isArray(data) ? data : data.results;
+}
+
+function today(): string {
+  const date = new Date();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function emptyCustomer(): CustomerForm {
+  return {
+    name: '',
+    display_name: '',
+    phone_number: '',
+    alternate_phone: '',
+    address: '',
+    area: '',
+    distinguishing_label: '',
+    notes: '',
+    is_active: true,
+  };
+}
+
+function emptyOrder(): OrderForm {
+  return {
+    customer: '',
+    order_date: today(),
+    breakfast_amount: '',
+    lunch_amount: '',
+    extra_amount: '',
+    remarks: '',
+  };
+}
+
+export function CustomerManagement() {
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState<CustomerForm>(emptyCustomer);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
+  const customers = useQuery({
+    queryKey: ['customers'],
+    queryFn: () => api<ListResponse<CustomerRecord>>('/customers/?page_size=100'),
+  });
+  const rows = listItems(customers.data);
+  const filteredRows = rows.filter((customer) =>
+    [customer.name, customer.display_name, customer.customer_code, customer.phone_number]
+      .join(' ')
+      .toLowerCase()
+      .includes(search.toLowerCase()),
+  );
+
+  function startCreate() {
+    setForm(emptyCustomer());
+    setEditingId(null);
+    setFeedback(null);
+    setFormOpen(true);
+  }
+
+  function startEdit(customer: CustomerRecord) {
+    setForm({
+      name: customer.name,
+      display_name: customer.display_name,
+      phone_number: customer.phone_number,
+      alternate_phone: customer.alternate_phone,
+      address: customer.address,
+      area: customer.area,
+      distinguishing_label: customer.distinguishing_label,
+      notes: customer.notes,
+      is_active: customer.is_active,
+    });
+    setEditingId(customer.id);
+    setFeedback(null);
+    setFormOpen(true);
+  }
+
+  function cancelEdit() {
+    setForm(emptyCustomer());
+    setEditingId(null);
+    setFormOpen(false);
+    setFeedback(null);
+  }
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFeedback(null);
+    try {
+      await api(editingId ? `/customers/${editingId}/` : '/customers/', {
+        method: editingId ? 'PATCH' : 'POST',
+        body: JSON.stringify(form),
+      });
+      await queryClient.invalidateQueries({ queryKey: ['customers'] });
+      await queryClient.invalidateQueries({ queryKey: ['orders'] });
+      setFeedback({ error: false, text: editingId ? 'Customer updated.' : 'Customer added.' });
+      setForm(emptyCustomer());
+      setEditingId(null);
+      setFormOpen(false);
+    } catch (error) {
+      setFeedback({ error: true, text: (error as Error).message });
+    }
+  }
+
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <h1>Customers</h1>
+          <p>Manage customer profiles and unique identities.</p>
+        </div>
+        <button className="primary" type="button" onClick={startCreate}>
+          <Plus size={16} /> Add customer
+        </button>
+      </div>
+
+      {feedback && !formOpen && (
+        <div className={feedback.error ? 'alert' : 'success-banner'} role={feedback.error ? 'alert' : 'status'}>
+          {feedback.text}
+        </div>
+      )}
+
+      {formOpen && (
+        <section className="panel form-panel">
+          <div className="panel-head">
+            <div>
+              <h2>{editingId ? 'Edit customer' : 'New customer'}</h2>
+              <p>Customer records can be deactivated without deleting order history.</p>
+            </div>
+            <button className="icon-button" type="button" onClick={cancelEdit} aria-label="Close customer form">
+              <X size={16} />
+            </button>
+          </div>
+          <form className="customer-form" onSubmit={submit}>
+            <label>
+              Name
+              <input
+                required
+                value={form.name}
+                onChange={(event) => setForm({ ...form, name: event.target.value })}
+              />
+            </label>
+            <label>
+              Display name
+              <input
+                value={form.display_name}
+                onChange={(event) => setForm({ ...form, display_name: event.target.value })}
+              />
+            </label>
+            <label>
+              Phone
+              <input
+                value={form.phone_number}
+                onChange={(event) => setForm({ ...form, phone_number: event.target.value })}
+              />
+            </label>
+            <label>
+              Alternate phone
+              <input
+                value={form.alternate_phone}
+                onChange={(event) => setForm({ ...form, alternate_phone: event.target.value })}
+              />
+            </label>
+            <label>
+              Area
+              <input
+                value={form.area}
+                onChange={(event) => setForm({ ...form, area: event.target.value })}
+              />
+            </label>
+            <label>
+              Distinguishing label
+              <input
+                value={form.distinguishing_label}
+                onChange={(event) => setForm({ ...form, distinguishing_label: event.target.value })}
+                placeholder="Apartment, office, or family"
+              />
+            </label>
+            <label className="field-wide">
+              Address
+              <textarea
+                rows={2}
+                value={form.address}
+                onChange={(event) => setForm({ ...form, address: event.target.value })}
+              />
+            </label>
+            <label className="field-wide">
+              Notes
+              <textarea
+                rows={2}
+                value={form.notes}
+                onChange={(event) => setForm({ ...form, notes: event.target.value })}
+              />
+            </label>
+            <label className="checkbox-field">
+              <input
+                type="checkbox"
+                checked={form.is_active}
+                onChange={(event) => setForm({ ...form, is_active: event.target.checked })}
+              />
+              Active customer
+            </label>
+            {feedback?.error && <div className="alert field-wide" role="alert">{feedback.text}</div>}
+            <div className="field-wide form-footer">
+              <button className="primary" type="submit">{editingId ? 'Save changes' : 'Add customer'}</button>
+              <button className="secondary" type="button" onClick={cancelEdit}>Cancel</button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      <section className="panel">
+        <div className="table-toolbar">
+          <div className="search">
+            <input
+              placeholder="Search customers"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              aria-label="Search customers"
+            />
+          </div>
+          <span className="muted">{rows.length} customers</span>
+        </div>
+        {customers.error ? (
+          <div className="alert" role="alert">{(customers.error as Error).message}</div>
+        ) : customers.isLoading ? (
+          <div className="empty">Loading customers…</div>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Customer</th><th>Customer ID</th><th>Phone</th><th>Status</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                {filteredRows.length ? filteredRows.map((customer) => (
+                  <tr key={customer.id}>
+                    <td><b>{customer.display_name || customer.name}</b>{customer.distinguishing_label && <small className="muted"> · {customer.distinguishing_label}</small>}</td>
+                    <td>{customer.customer_code}</td>
+                    <td>{customer.phone_number || '—'}</td>
+                    <td><span className={`pill ${customer.is_active ? 'green-pill' : 'amber-pill'}`}>{customer.is_active ? 'Active' : 'Inactive'}</span></td>
+                    <td>
+                      <button className="table-action" type="button" onClick={() => startEdit(customer)}>
+                        <Pencil size={14} /> Edit
+                      </button>
+                    </td>
+                  </tr>
+                )) : (
+                  <tr><td colSpan={5} className="empty">{search ? 'No matching customers.' : 'No customers yet. Add your first customer above.'}</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+export function OrderManagement() {
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState<OrderForm>(emptyOrder);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
+  const customers = useQuery({
+    queryKey: ['customers'],
+    queryFn: () => api<ListResponse<CustomerRecord>>('/customers/?page_size=200'),
+  });
+  const orders = useQuery({
+    queryKey: ['orders', form.order_date],
+    queryFn: () => api<ListResponse<OrderRecord>>(
+      `/orders/?from_date=${form.order_date}&to_date=${form.order_date}`,
+    ),
+  });
+  const customerRows = listItems(customers.data).filter(
+    (customer) => customer.is_active || customer.id === form.customer,
+  );
+  const orderRows = listItems(orders.data);
+
+  function resetForm() {
+    setForm({ ...emptyOrder(), order_date: form.order_date });
+    setEditingId(null);
+    setFeedback(null);
+  }
+
+  function startEdit(order: OrderRecord) {
+    setForm({
+      customer: order.customer,
+      order_date: order.order_date,
+      breakfast_amount: order.breakfast_amount,
+      lunch_amount: order.lunch_amount,
+      extra_amount: order.extra_amount,
+      remarks: order.remarks,
+    });
+    setEditingId(order.id);
+    setFeedback(null);
+  }
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFeedback(null);
+    try {
+      const successMessage = editingId ? 'Order updated.' : 'Order saved successfully.';
+      await api(editingId ? `/orders/${editingId}/` : '/orders/', {
+        method: editingId ? 'PATCH' : 'POST',
+        body: JSON.stringify(form),
+      });
+      await queryClient.invalidateQueries({ queryKey: ['orders'] });
+      resetForm();
+      setFeedback({ error: false, text: successMessage });
+    } catch (error) {
+      setFeedback({ error: true, text: (error as Error).message });
+    }
+  }
+
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <h1>Daily orders</h1>
+          <p>Add orders and edit them until they are billed.</p>
+        </div>
+      </div>
+      {feedback && <div className={feedback.error ? 'alert' : 'success-banner'} role={feedback.error ? 'alert' : 'status'}>{feedback.text}</div>}
+      <section className="panel form-panel">
+        <div className="panel-head">
+          <div>
+            <h2>{editingId ? 'Edit order' : 'New order'}</h2>
+            <p>Finalized, billed orders are locked from editing.</p>
+          </div>
+          {editingId && <button className="secondary" type="button" onClick={resetForm}><X size={15} /> Cancel edit</button>}
+        </div>
+        {customers.error && <div className="alert" role="alert">{(customers.error as Error).message}</div>}
+        <form onSubmit={submit} className="order-form">
+          <label>
+            Order date
+            <input type="date" value={form.order_date} onChange={(event) => setForm({ ...form, order_date: event.target.value })} required />
+          </label>
+          <label className="wide">
+            Customer
+            <select value={form.customer} onChange={(event) => setForm({ ...form, customer: event.target.value })} required>
+              <option value="">Select customer</option>
+              {customerRows.map((customer) => (
+                <option value={customer.id} key={customer.id}>
+                  {customer.display_name || customer.name} {customer.distinguishing_label ? `— ${customer.distinguishing_label}` : ''} ({customer.customer_code})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>Breakfast (₹)<input type="number" min="0" step="0.01" value={form.breakfast_amount} onChange={(event) => setForm({ ...form, breakfast_amount: event.target.value })} /></label>
+          <label>Lunch (₹)<input type="number" min="0" step="0.01" value={form.lunch_amount} onChange={(event) => setForm({ ...form, lunch_amount: event.target.value })} /></label>
+          <label>Extra (₹)<input type="number" min="0" step="0.01" value={form.extra_amount} onChange={(event) => setForm({ ...form, extra_amount: event.target.value })} /></label>
+          <label className="wide">Remarks<input value={form.remarks} onChange={(event) => setForm({ ...form, remarks: event.target.value })} placeholder="Optional notes" /></label>
+          {feedback?.error && <div className="alert wide" role="alert">{feedback.text}</div>}
+          <div className="wide form-footer">
+            <button className="primary" type="submit">{editingId ? 'Save changes' : 'Save order'}</button>
+            {editingId && <button className="secondary" type="button" onClick={resetForm}>Cancel</button>}
+          </div>
+        </form>
+      </section>
+      <section className="panel">
+        <div className="panel-head">
+          <div><h2>Orders for {form.order_date}</h2><p>Billing status is independent of payment status.</p></div>
+          <label className="date-filter">Show date<input type="date" value={form.order_date} onChange={(event) => setForm({ ...form, order_date: event.target.value })} /></label>
+        </div>
+        {orders.error ? (
+          <div className="alert" role="alert">{(orders.error as Error).message}</div>
+        ) : orders.isLoading ? (
+          <div className="empty">Loading orders…</div>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Customer</th><th>Date</th><th>Breakfast</th><th>Lunch</th><th>Extra</th><th>Total</th><th>Billing</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                {orderRows.length ? orderRows.map((order) => {
+                  const total = Number(order.breakfast_amount) + Number(order.lunch_amount) + Number(order.extra_amount);
+                  return (
+                    <tr key={order.id}>
+                      <td>{order.customer_name}</td>
+                      <td>{order.order_date}</td>
+                      <td>{money(order.breakfast_amount)}</td>
+                      <td>{money(order.lunch_amount)}</td>
+                      <td>{money(order.extra_amount)}</td>
+                      <td>{money(total)}</td>
+                      <td><span className={`pill ${order.billing_status === 'BILLED' ? 'green-pill' : 'amber-pill'}`}>{order.billing_status}</span></td>
+                      <td>{order.billing_status === 'BILLED' ? <span className="muted">Locked</span> : (
+                        <button className="table-action" type="button" onClick={() => startEdit(order)}><Pencil size={14} /> Edit</button>
+                      )}</td>
+                    </tr>
+                  );
+                }) : (
+                  <tr><td colSpan={8} className="empty">No orders for this date.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+function money(value: string | number): string {
+  return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
