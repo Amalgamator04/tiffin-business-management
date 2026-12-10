@@ -2,6 +2,10 @@ import {useEffect,useRef,useState} from 'react'; import {NavLink,Route,Routes,us
 type BillingOrderSummary={customer_id:string;customer_name:string;customer_code:string;order_count:number;billed_order_count:number;unbilled_order_count:number;billed_amount:string;unbilled_amount:string;source_paid_order_count:number;source_unpaid_order_count:number;unknown_source_payment_order_count:number;first_unbilled_date:string|null;last_unbilled_date:string|null};
 type BillingOrder={id:string;order_date:string;breakfast_amount:string;lunch_amount:string;extra_amount:string;remarks:string;billing_status:string;source_payment_status:string};
 type BillingOrderEdit=Pick<BillingOrder,'id'|'order_date'|'breakfast_amount'|'lunch_amount'|'extra_amount'|'remarks'>;
+type PaymentCustomer={id:string;name:string;display_name:string;customer_code:string};
+type PaymentCustomerResponse=PaymentCustomer[]|{results:PaymentCustomer[]};
+type PaymentRecord={payment_number:string;customer:string;payment_date:string;amount:string;payment_mode:string};
+type PaymentResponse=PaymentRecord[]|{results:PaymentRecord[]};
 const nav=[['Overview','/',LayoutDashboard],['Customers','/customers',Users],['Daily Orders','/orders',ClipboardList],['Billing','/billing',ReceiptIndianRupee],['Unpaid Bills','/unpaid-bills',CircleAlert],['Payments','/payments',Wallet],['Reports','/reports',FileBarChart],['Settings','/settings',Settings]] as const;
 function Shell(){const [open,setOpen]=useState(false);const navigate=useNavigate();return <div className="shell"><aside className={open?'sidebar open':'sidebar'}><div className="brand"><div className="brand-icon">T</div><div><b>TiffinDesk</b><small>BUSINESS MANAGER</small></div></div><div className="nav-label">WORKSPACE</div>{nav.map(([label,path,Icon])=><NavLink key={path} to={path} onClick={()=>setOpen(false)} className={({isActive})=>isActive?'nav-item active':'nav-item'}><Icon size={18}/>{label}</NavLink>)}<div className="sidebar-bottom"><div className="profile"><div className="avatar">O</div><div><b>Business Owner</b><small>Administrator</small></div></div><button className="logout" onClick={()=>{localStorage.clear();navigate('/login')}}><LogOut size={16}/> Sign out</button></div></aside><main className="main"><header className="topbar"><button className="icon-button mobile" onClick={()=>setOpen(!open)}><Menu/></button><div className="breadcrumb">Workspace <span>/</span> <b>Business overview</b></div><div className="top-actions"><span className="live-dot"/> All systems operational <div className="avatar">O</div></div></header><div className="content"><Routes><Route path="/" element={<Dashboard/>}/><Route path="/customers" element={<Customers/>}/><Route path="/orders" element={<Orders/>}/><Route path="/billing" element={<Billing/>}/><Route path="/unpaid-bills" element={<UnpaidBillsPage/>}/><Route path="/payments" element={<Payments/>}/><Route path="/reports" element={<Reports/>}/><Route path="/settings" element={<SettingsPage/>}/><Route path="/login" element={<Login/>}/></Routes></div></main></div>}
 function Dashboard(){return <DashboardPage/>}
@@ -312,7 +316,129 @@ function Billing(){
     </section>
   </>;
 }
-function Payments(){const [customer,setCustomer]=useState('');const [amount,setAmount]=useState('');const [date,setDate]=useState(new Date().toISOString().slice(0,10));const [mode,setMode]=useState('UPI');const [remarks,setRemarks]=useState('');const [message,setMessage]=useState('');const {data:customers}=useQuery({queryKey:['customers'],queryFn:()=>api<any>('/customers/?page_size=200')});const {data,refetch}=useQuery({queryKey:['payments'],queryFn:()=>api<any>('/payments/')});async function submit(e:React.FormEvent){e.preventDefault();try{await api('/payments/',{method:'POST',body:JSON.stringify({customer,payment_date:date,amount,payment_mode:mode,remarks})});setMessage('Payment recorded. Allocate it separately to bills or advance credit.');setAmount('');refetch()}catch(err){setMessage((err as Error).message)}}const rows=data?.results||data||[];return <><PageTitle title="Payments" subtitle="Record payments independently from bill allocation."/><div className="panel form-panel"><h2>Record payment</h2><form onSubmit={submit} className="order-form"><label className="wide">Customer<select required value={customer} onChange={e=>setCustomer(e.target.value)}><option value="">Select customer</option>{(customers?.results||customers||[]).map((c:any)=><option value={c.id} key={c.id}>{c.name} — {c.customer_code}</option>)}</select></label><label>Payment date<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label><label>Amount (₹)<input type="number" min="0.01" step="0.01" required value={amount} onChange={e=>setAmount(e.target.value)}/></label><label>Mode<select value={mode} onChange={e=>setMode(e.target.value)}><option>UPI</option><option>CASH</option><option>BANK_TRANSFER</option><option>OTHER</option><option>UNKNOWN</option></select></label><label className="wide">Remarks<input value={remarks} onChange={e=>setRemarks(e.target.value)}/></label><div className="wide form-footer"><button className="primary">Save payment</button>{message&&<span className="success-text">{message}</span>}</div></form></div><div className="panel"><h2>Payment history</h2><Table headers={['Payment','Customer','Date','Amount','Mode']} rows={rows.map((p:any)=>[p.payment_number,p.customer,p.payment_date,money(p.amount),p.payment_mode])} empty="No payments recorded."/></div></>}
+function Payments(){
+  const [customer,setCustomer]=useState('');
+  const [customerSearch,setCustomerSearch]=useState('');
+  const [customerDropdownOpen,setCustomerDropdownOpen]=useState(false);
+  const [amount,setAmount]=useState('');
+  const [date,setDate]=useState(new Date().toISOString().slice(0,10));
+  const [mode,setMode]=useState('UPI');
+  const [remarks,setRemarks]=useState('');
+  const [message,setMessage]=useState('');
+  const customers=useQuery({
+    queryKey:['customers','payment-search',customerSearch],
+    queryFn:()=>api<PaymentCustomerResponse>(`/customers/?search=${encodeURIComponent(customerSearch)}`),
+  });
+  const customerRows=customers.data
+    ?Array.isArray(customers.data)?customers.data:customers.data.results
+    :[];
+  const normalizedSearch=customerSearch.trim().toLowerCase();
+  const matchingCustomers=customerRows.filter((item)=>{
+    const details=`${item.name} ${item.display_name} ${item.customer_code}`.toLowerCase();
+    return normalizedSearch.split(/\s+/).filter(Boolean).every((term)=>details.includes(term));
+  });
+  const {data,refetch}=useQuery({
+    queryKey:['payments'],
+    queryFn:()=>api<PaymentResponse>('/payments/'),
+  });
+  const rows=data?(Array.isArray(data)?data:data.results):[];
+
+  async function submit(event:React.FormEvent){
+    event.preventDefault();
+    if(!customer){
+      setMessage('Select a customer from the search results.');
+      return;
+    }
+    try{
+      await api('/payments/',{
+        method:'POST',
+        body:JSON.stringify({customer,payment_date:date,amount,payment_mode:mode,remarks}),
+      });
+      setMessage('Payment recorded. Allocate it separately to bills or advance credit.');
+      setAmount('');
+      void refetch();
+    }catch(error){
+      setMessage((error as Error).message);
+    }
+  }
+
+  return <>
+    <PageTitle title="Payments" subtitle="Record payments independently from bill allocation."/>
+    <div className="panel form-panel">
+      <h2>Record payment</h2>
+      <form onSubmit={submit} className="order-form">
+        <label className="wide customer-dropdown-label">
+          Customer
+          <div className="customer-combobox">
+            <input
+              type="search"
+              role="combobox"
+              aria-expanded={customerDropdownOpen}
+              aria-controls="payment-customer-options"
+              aria-autocomplete="list"
+              autoComplete="off"
+              required
+              value={customerSearch}
+              onFocus={()=>setCustomerDropdownOpen(true)}
+              onBlur={()=>setCustomerDropdownOpen(false)}
+              onChange={(event)=>{
+                setCustomerSearch(event.target.value);
+                setCustomer('');
+                setCustomerDropdownOpen(true);
+                setMessage('');
+              }}
+              placeholder="Choose a customer or search by name / ID"
+            />
+            {customerDropdownOpen&&<div id="payment-customer-options" className="customer-option-list" role="listbox">
+              <button
+                type="button"
+                role="option"
+                aria-selected={!customer}
+                onMouseDown={(event)=>event.preventDefault()}
+                onClick={()=>{
+                  setCustomer('');
+                  setCustomerSearch('');
+                  setCustomerDropdownOpen(false);
+                }}
+              >
+                Choose a customer
+              </button>
+              {customers.error&&<div className="customer-option-empty" role="alert">{(customers.error as Error).message}</div>}
+              {customers.isFetching&&!customerRows.length&&<div className="customer-option-empty">Searching customers…</div>}
+              {matchingCustomers.map((item)=>(
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={customer===item.id}
+                  key={item.id}
+                  onMouseDown={(event)=>event.preventDefault()}
+                  onClick={()=>{
+                    setCustomer(item.id);
+                    setCustomerSearch(`${item.display_name||item.name} · ${item.customer_code}`);
+                    setCustomerDropdownOpen(false);
+                    setMessage('');
+                  }}
+                >
+                  {item.display_name||item.name} · {item.customer_code}
+                </button>
+              ))}
+              {!customers.isFetching&&!customers.error&&!matchingCustomers.length&&<div className="customer-option-empty">No matching customers.</div>}
+            </div>}
+          </div>
+        </label>
+        <label>Payment date<input type="date" value={date} onChange={(event)=>setDate(event.target.value)}/></label>
+        <label>Amount (₹)<input type="number" min="0.01" step="0.01" required value={amount} onChange={(event)=>setAmount(event.target.value)}/></label>
+        <label>Mode<select value={mode} onChange={(event)=>setMode(event.target.value)}><option>UPI</option><option>CASH</option><option>BANK_TRANSFER</option><option>OTHER</option><option>UNKNOWN</option></select></label>
+        <label className="wide">Remarks<input value={remarks} onChange={(event)=>setRemarks(event.target.value)}/></label>
+        <div className="wide form-footer"><button className="primary">Save payment</button>{message&&<span className="success-text">{message}</span>}</div>
+      </form>
+    </div>
+    <div className="panel">
+      <h2>Payment history</h2>
+      <Table headers={['Payment','Customer','Date','Amount','Mode']} rows={rows.map((payment)=>[payment.payment_number,payment.customer,payment.payment_date,money(payment.amount),payment.payment_mode])} empty="No payments recorded."/>
+    </div>
+  </>;
+}
 function Reports(){return <ReportsPage/>}
 function SettingsPage(){return <><PageTitle title="Settings & integrations" subtitle="Configure your business and connected services."/><InvoiceSettingsForm/><div className="panel"><h2>Google Sheets integration</h2><p className="panel-sub">PostgreSQL remains the source of truth. Add server-side Google credentials and spreadsheet ID before enabling synchronization.</p><span className="pill amber-pill">Not configured</span><p className="muted">See docs/GOOGLE_SHEETS_SYNC.md for setup and security notes.</p></div></>}
 function Login(){const [username,setUsername]=useState('');const [password,setPassword]=useState('');const [error,setError]=useState('');const navigate=useNavigate();const location=useLocation();const registrationComplete=location.state?.registrationComplete;async function submit(e:React.FormEvent){e.preventDefault();setError('');try{const result=await api<any>('/auth/token/',{method:'POST',body:JSON.stringify({username,password})});localStorage.setItem('access_token',result.access);localStorage.setItem('refresh_token',result.refresh);navigate('/')}catch(err){setError((err as Error).message)}}return <div className="login-wrap"><div className="panel login-card"><div className="brand-icon">T</div><h1>Welcome back</h1><p>Sign in to your business workspace.</p>{registrationComplete&&<div className="success-text" role="status">Account created. You can now sign in.</div>}<form onSubmit={submit}><label>Username<input value={username} onChange={e=>setUsername(e.target.value)} required autoComplete="username"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/></label>{error&&<div className="alert" role="alert">{error}</div>}<button className="primary full">Sign in</button></form><p className="auth-switch">New here? <NavLink to="/register">Create an account</NavLink></p></div></div>}
