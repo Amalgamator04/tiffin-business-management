@@ -114,6 +114,10 @@ export default function DashboardPage() {
         <button className="secondary" onClick={() => refetch()}>Refresh</button>
       </div>
 
+      <aside className="dashboard-zero-order-note" role="note">
+        <strong>Note:</strong> Some orders are listed in the excel data as <strong>Unbilled with ₹0 order value</strong>. These records still contain the customer&apos;s name and order date, even though no amount has been recorded. They have been retained for the owner&apos;s reference and visibility, so the owner is aware that these orders exist and can review them if needed.
+      </aside>
+
       {error && <div className="alert" role="alert">{(error as Error).message}</div>}
       <div className="stats-grid owner-kpi-grid">
         {isLoading ? <div className="panel">Loading business metrics…</div> : kpis.map(({ title, value, note, to }) => {

@@ -24,6 +24,16 @@
   font-size: 0.8rem;
 }
 
+.dashboard-zero-order-note {
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border: 1px solid #E8C8B5;
+  border-radius: 10px;
+  color: #81462E;
+  background: #FCF1E9;
+  line-height: 1.5;
+}
+
 .dashboard-alert-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
