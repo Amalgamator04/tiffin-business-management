@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pencil, Plus, X } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { api } from './api';
 
 type CustomerRecord = {
@@ -29,6 +30,8 @@ type OrderRecord = {
   extra_amount: string;
   remarks: string;
   billing_status: string;
+  source_payment_status: string;
+  entry_source: string;
 };
 
 type OrderForm = Pick<
@@ -36,7 +39,12 @@ type OrderForm = Pick<
   'customer' | 'order_date' | 'breakfast_amount' | 'lunch_amount' | 'extra_amount' | 'remarks'
 >;
 
-type ListResponse<T> = T[] | { results: T[] };
+type ListResponse<T> = T[] | {
+  results: T[];
+  count?: number;
+  next?: string | null;
+  previous?: string | null;
+};
 
 function listItems<T>(data: ListResponse<T> | undefined): T[] {
   if (!data) return [];
@@ -301,22 +309,59 @@ export function CustomerManagement() {
 export function OrderManagement() {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<OrderForm>(emptyOrder);
+  const [ordersDate, setOrdersDate] = useState(() => today());
+  const [ordersDateManuallySelected, setOrdersDateManuallySelected] = useState(false);
+  const [showAllOrders, setShowAllOrders] = useState(false);
+  const [allOrdersPage, setAllOrdersPage] = useState(1);
+  const [billingStatusFilter, setBillingStatusFilter] = useState('ALL');
+  const [sourcePaymentFilter, setSourcePaymentFilter] = useState('ALL');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
+  const [workbook, setWorkbook] = useState<File | null>(null);
+  const [isImporting, setIsImporting] = useState(false);
   const customers = useQuery({
     queryKey: ['customers'],
     queryFn: () => api<ListResponse<CustomerRecord>>('/customers/?page_size=200'),
   });
+  const latestOrders = useQuery({
+    queryKey: ['orders', 'latest-date', billingStatusFilter, sourcePaymentFilter],
+    queryFn: () => {
+      const parameters = new URLSearchParams({ status: 'ACTIVE', ordering: '-order_date' });
+      if (billingStatusFilter !== 'ALL') parameters.set('billing_status', billingStatusFilter);
+      if (sourcePaymentFilter !== 'ALL') parameters.set('source_payment_status', sourcePaymentFilter);
+      return api<ListResponse<OrderRecord>>(`/orders/?${parameters.toString()}`);
+    },
+  });
   const orders = useQuery({
-    queryKey: ['orders', form.order_date],
-    queryFn: () => api<ListResponse<OrderRecord>>(
-      `/orders/?from_date=${form.order_date}&to_date=${form.order_date}`,
-    ),
+    queryKey: ['orders', showAllOrders ? 'all' : ordersDate, showAllOrders ? allOrdersPage : 1, billingStatusFilter, sourcePaymentFilter],
+    queryFn: () => {
+      const parameters = new URLSearchParams(showAllOrders
+        ? { ordering: '-order_date', page: String(allOrdersPage) }
+        : { from_date: ordersDate, to_date: ordersDate });
+      if (billingStatusFilter !== 'ALL') parameters.set('billing_status', billingStatusFilter);
+      if (sourcePaymentFilter !== 'ALL') parameters.set('source_payment_status', sourcePaymentFilter);
+      return api<ListResponse<OrderRecord>>(`/orders/?${parameters.toString()}`);
+    },
   });
   const customerRows = listItems(customers.data).filter(
     (customer) => customer.is_active || customer.id === form.customer,
   );
   const orderRows = listItems(orders.data);
+  const latestOrderDate = listItems(latestOrders.data)[0]?.order_date;
+  const paginatedOrderResponse = orders.data && !Array.isArray(orders.data) ? orders.data : undefined;
+  const orderCount = paginatedOrderResponse?.count ?? orderRows.length;
+
+  useEffect(() => {
+    if (
+      showAllOrders ||
+      ordersDateManuallySelected ||
+      orders.isLoading ||
+      orderRows.length ||
+      !latestOrderDate ||
+      latestOrderDate === ordersDate
+    ) return;
+    setOrdersDate(latestOrderDate);
+  }, [showAllOrders, ordersDateManuallySelected, orders.isLoading, orderRows.length, latestOrderDate, ordersDate]);
 
   function resetForm() {
     setForm({ ...emptyOrder(), order_date: form.order_date });
@@ -346,11 +391,61 @@ export function OrderManagement() {
         method: editingId ? 'PATCH' : 'POST',
         body: JSON.stringify(form),
       });
+      if (showAllOrders) {
+        setAllOrdersPage(1);
+      } else {
+        setOrdersDate(form.order_date);
+        setOrdersDateManuallySelected(true);
+      }
       await queryClient.invalidateQueries({ queryKey: ['orders'] });
       resetForm();
       setFeedback({ error: false, text: successMessage });
     } catch (error) {
       setFeedback({ error: true, text: (error as Error).message });
+    }
+  }
+
+  async function importWorkbook(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!workbook) return;
+    const formElement = event.currentTarget;
+    setIsImporting(true);
+    setFeedback(null);
+    try {
+      const upload = new FormData();
+      upload.append('workbook', workbook);
+      const summary = await api<{
+        imported_orders: number;
+        updated_imported_orders: number;
+        imported_billed_orders: number;
+        imported_not_billed_orders: number;
+        imported_paid_orders: number;
+        imported_unpaid_orders: number;
+        imported_unknown_payment_status_orders: number;
+        import_errors: number;
+      }>('/imports/daily-orders/', { method: 'POST', body: upload });
+      setShowAllOrders(false);
+      setAllOrdersPage(1);
+      setOrdersDate(today());
+      setOrdersDateManuallySelected(false);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['customers'] }),
+        queryClient.invalidateQueries({ queryKey: ['orders'] }),
+        queryClient.invalidateQueries({ queryKey: ['unbilled'] }),
+        queryClient.invalidateQueries({ queryKey: ['billing-orders'] }),
+        queryClient.invalidateQueries({ queryKey: ['order-billing-summary'] }),
+        queryClient.invalidateQueries({ queryKey: ['unbilled-customer-summary'] }),
+      ]);
+      setWorkbook(null);
+      formElement.reset();
+      setFeedback({
+        error: false,
+        text: `Imported ${summary.imported_orders} orders (${summary.imported_billed_orders} billed, ${summary.imported_not_billed_orders} not billed; ${summary.imported_paid_orders} paid, ${summary.imported_unpaid_orders} unpaid, ${summary.imported_unknown_payment_status_orders} unknown). Updated ${summary.updated_imported_orders} prior imports. ${summary.import_errors} row(s) need review.`,
+      });
+    } catch (error) {
+      setFeedback({ error: true, text: (error as Error).message });
+    } finally {
+      setIsImporting(false);
     }
   }
 
@@ -366,6 +461,29 @@ export function OrderManagement() {
       <section className="panel form-panel">
         <div className="panel-head">
           <div>
+            <h2>Import daily orders</h2>
+            <p>Imports the Daily Orders sheet’s billed and paid flags. PAID is saved as a workbook status, not a payment transaction. Orders marked not billed remain available for bill generation.</p>
+          </div>
+        </div>
+        <form className="order-form" onSubmit={importWorkbook}>
+          <label className="wide">
+            Workbook
+            <input
+              type="file"
+              accept=".xlsx"
+              onChange={(event) => setWorkbook(event.target.files?.[0] ?? null)}
+            />
+          </label>
+          <div className="wide form-footer">
+            <button className="primary" type="submit" disabled={!workbook || isImporting}>
+              {isImporting ? 'Importing…' : 'Import daily orders'}
+            </button>
+          </div>
+        </form>
+      </section>
+      <section className="panel form-panel">
+        <div className="panel-head">
+          <div>
             <h2>{editingId ? 'Edit order' : 'New order'}</h2>
             <p>Finalized, billed orders are locked from editing.</p>
           </div>
@@ -375,7 +493,14 @@ export function OrderManagement() {
         <form onSubmit={submit} className="order-form">
           <label>
             Order date
-            <input type="date" value={form.order_date} onChange={(event) => setForm({ ...form, order_date: event.target.value })} required />
+            <input type="date" value={form.order_date} onChange={(event) => {
+              const orderDate = event.target.value;
+              setForm({ ...form, order_date: orderDate });
+              setShowAllOrders(false);
+              setAllOrdersPage(1);
+              setOrdersDate(orderDate);
+              setOrdersDateManuallySelected(true);
+            }} required />
           </label>
           <label className="wide">
             Customer
@@ -401,22 +526,57 @@ export function OrderManagement() {
       </section>
       <section className="panel">
         <div className="panel-head">
-          <div><h2>Orders for {form.order_date}</h2><p>Billing status is independent of payment status.</p></div>
-          <label className="date-filter">Show date<input type="date" value={form.order_date} onChange={(event) => setForm({ ...form, order_date: event.target.value })} /></label>
+          <div><h2>{showAllOrders ? `All daily orders (${orderCount.toLocaleString('en-IN')})` : `Orders for ${ordersDate}`}</h2><p>Excel and manually entered orders appear here. Billing status is independent of payment status.</p></div>
+          <div className="orders-date-controls">
+            <label className="date-filter">Show date<input type="date" value={ordersDate} onChange={(event) => {
+              const orderDate = event.target.value;
+              setShowAllOrders(false);
+              setAllOrdersPage(1);
+              setOrdersDate(orderDate);
+              setOrdersDateManuallySelected(true);
+              setForm({ ...form, order_date: orderDate });
+            }} /></label>
+            <label className="daily-order-filter">Billing status
+              <select value={billingStatusFilter} onChange={(event) => {
+                setBillingStatusFilter(event.target.value);
+                setAllOrdersPage(1);
+              }}>
+                <option value="ALL">All</option>
+                <option value="NOT_BILLED">Unbilled</option>
+                <option value="BILLED">Billed</option>
+              </select>
+            </label>
+            <label className="daily-order-filter">Paid (Excel)
+              <select value={sourcePaymentFilter} onChange={(event) => {
+                setSourcePaymentFilter(event.target.value);
+                setAllOrdersPage(1);
+              }}>
+                <option value="ALL">All</option>
+                <option value="PAID">Paid</option>
+                <option value="UNPAID">Unpaid</option>
+                <option value="UNKNOWN">Unknown</option>
+              </select>
+            </label>
+            <button className="secondary" type="button" onClick={()=>{
+              setShowAllOrders((isShowingAll)=>!isShowingAll);
+              setAllOrdersPage(1);
+            }}>{showAllOrders?'Show selected date':'Show all dates'}</button>
+          </div>
         </div>
         {orders.error ? (
           <div className="alert" role="alert">{(orders.error as Error).message}</div>
-        ) : orders.isLoading ? (
+        ) : orders.isLoading || (!orderRows.length && !ordersDateManuallySelected && latestOrders.isLoading) ? (
           <div className="empty">Loading orders…</div>
         ) : (
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Customer</th><th>Date</th><th>Breakfast</th><th>Lunch</th><th>Extra</th><th>Total</th><th>Billing</th><th>Actions</th></tr>
+                <tr><th>Customer</th><th>Date</th><th>Breakfast</th><th>Lunch</th><th>Extra</th><th>Total</th><th>Source</th><th>Billing</th><th>Paid (Excel)</th><th>Actions</th></tr>
               </thead>
               <tbody>
                 {orderRows.length ? orderRows.map((order) => {
                   const total = Number(order.breakfast_amount) + Number(order.lunch_amount) + Number(order.extra_amount);
+                  const source = order.entry_source === 'IMPORT' ? 'Excel' : order.entry_source === 'MANUAL' ? 'Manual' : order.entry_source;
                   return (
                     <tr key={order.id}>
                       <td>{order.customer_name}</td>
@@ -425,19 +585,31 @@ export function OrderManagement() {
                       <td>{money(order.lunch_amount)}</td>
                       <td>{money(order.extra_amount)}</td>
                       <td>{money(total)}</td>
-                      <td><span className={`pill ${order.billing_status === 'BILLED' ? 'green-pill' : 'amber-pill'}`}>{order.billing_status}</span></td>
+                      <td>{source}</td>
+                      <td>{order.billing_status === 'BILLED'
+                        ? <span className="pill green-pill">{order.billing_status}</span>
+                        : <Link to={`/billing?customer=${encodeURIComponent(order.customer)}`} className="pill amber-pill order-billing-link">{order.billing_status}</Link>}</td>
+                      <td><span className={`pill ${order.source_payment_status === 'PAID' ? 'green-pill' : order.source_payment_status === 'UNPAID' ? 'amber-pill' : ''}`}>{order.source_payment_status === 'UNKNOWN' ? 'Unknown' : order.source_payment_status}</span></td>
                       <td>{order.billing_status === 'BILLED' ? <span className="muted">Locked</span> : (
                         <button className="table-action" type="button" onClick={() => startEdit(order)}><Pencil size={14} /> Edit</button>
                       )}</td>
                     </tr>
                   );
                 }) : (
-                  <tr><td colSpan={8} className="empty">No orders for this date.</td></tr>
+                  <tr><td colSpan={10} className="empty">{latestOrders.error && !ordersDateManuallySelected
+                    ? `Could not find recent order data: ${(latestOrders.error as Error).message}`
+                    : showAllOrders
+                      ? 'No orders match these filters.'
+                      : `No orders match ${ordersDate} and these filters. Excel and manually entered orders are available under Show all dates.`}</td></tr>
                 )}
               </tbody>
             </table>
           </div>
         )}
+        {showAllOrders && <div className="daily-orders-pagination">
+          <span>{orderCount.toLocaleString('en-IN')} orders · Page {allOrdersPage}</span>
+          <div><button className="secondary" type="button" disabled={!paginatedOrderResponse?.previous} onClick={()=>setAllOrdersPage((page)=>Math.max(1,page-1))}>Previous</button><button className="secondary" type="button" disabled={!paginatedOrderResponse?.next} onClick={()=>setAllOrdersPage((page)=>page+1)}>Next</button></div>
+        </div>}
       </section>
     </>
   );

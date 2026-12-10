@@ -10,3 +10,4 @@ backend/media/
 frontend/artifacts/
 *.dump
 *.log
+clear_tiffin_data.py

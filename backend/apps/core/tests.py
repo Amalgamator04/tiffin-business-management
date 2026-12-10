@@ -13,7 +13,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient, APIRequestFactory
-from .models import Customer, Order, Bill, BillItem, Payment, PaymentAllocation, OrderEvent, InvoiceSettings
+from .models import Customer, Order, Bill, BillItem, Payment, PaymentAllocation, OrderEvent, InvoiceSettings, ImportBatch, ImportError, LegacyFinancialRecord
 from .services import finalize_bill, allocate_payment, build_bill_pdf
 from rest_framework.exceptions import ValidationError
 from .views import HealthView
@@ -23,6 +23,7 @@ from .management.commands.seed_demo_data import (
  calculate_financial_totals,
 )
 from .reporting import bill_financial_summary, build_report_data
+from openpyxl import Workbook
 
 class HealthViewTests(SimpleTestCase):
  def setUp(self):
@@ -84,6 +85,205 @@ class RegistrationTests(TestCase):
   self.assertEqual(response.status_code,400)
   self.assertFalse(get_user_model().objects.filter(username='new-owner').exists())
 
+class DailyOrdersWorkbookImportTests(TestCase):
+ def setUp(self):
+  self.user=get_user_model().objects.create_user(username='workbook-owner',password='StrongPass123!')
+  self.client=APIClient()
+  self.client.force_authenticate(user=self.user)
+
+ def workbook_upload(self,paid_status='UNPAID',include_zero_amount_order=False):
+  workbook=Workbook()
+  sheet=workbook.active
+  sheet.title='Daily Orders'
+  sheet.append(['DATE','CUSTOMER NAME','BREAKFAST AMOUNT','LUNCH AMOUNT','EXTRA CHARGES','REMARKS','BILL PREPARED','PAID'])
+  sheet.append([date(2026,12,10),'Imported Customer',0,45,5,'Extra meal','NOT BILLED',paid_status])
+  sheet.append([date(2026,12,11),'Imported Customer',0,30,0,'','BILLED','PAID'])
+  sheet.append([date(2026,12,11),None,None,25,None,None])
+  if include_zero_amount_order:
+   sheet.append([date(2026,12,9),'Zero Amount Customer',None,None,None,'Awaiting amount','NOT BILLED','UNPAID'])
+  bills=workbook.create_sheet('Bill Prepared')
+  bills.append(['CUSTOMER NAME','FROM DATE','TO DATE','BILL DATE','BILL AMOUNT'])
+  bills.append(['Imported Customer',date(2026,12,1),date(2026,12,10),date(2026,12,10),50])
+  payments=workbook.create_sheet('Payment Marking')
+  payments.append(['CUSTOMER NAME','FROM DATE','TO DATE','PAYMENT DATE','AMOUNT PAID'])
+  payments.append(['Imported Customer',date(2026,12,1),date(2026,12,10),date(2026,12,10),50])
+  contents=BytesIO()
+  workbook.save(contents)
+  return SimpleUploadedFile(
+   'daily-orders.xlsx',
+   contents.getvalue(),
+   content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  )
+
+ def test_import_upload_adds_only_daily_orders_and_keeps_them_editable(self):
+  response=self.client.post(
+   '/api/imports/daily-orders/',
+   {'workbook':self.workbook_upload()},
+   format='multipart',
+  )
+
+  self.assertEqual(response.status_code,201,response.data)
+  self.assertEqual(response.data['imported_orders'],2)
+  self.assertEqual(response.data['imported_billed_orders'],1)
+  self.assertEqual(response.data['imported_not_billed_orders'],1)
+  self.assertEqual(response.data['imported_paid_orders'],1)
+  self.assertEqual(response.data['imported_unpaid_orders'],1)
+  self.assertEqual(response.data['legacy_financial_records_preserved'],0)
+  self.assertEqual(LegacyFinancialRecord.objects.count(),0)
+  self.assertEqual(Bill.objects.count(),0)
+  self.assertEqual(Payment.objects.count(),0)
+  self.assertEqual(response.data['import_errors'],1)
+  import_error=ImportError.objects.get()
+  self.assertEqual(import_error.source_data['values'][0],'2026-12-11T00:00:00')
+  order=Order.objects.get(order_date=date(2026,12,10))
+  self.assertEqual(order.entry_source,Order.Source.IMPORT)
+  self.assertEqual(order.billing_status,Order.BillingStatus.NOT_BILLED)
+  self.assertEqual(order.source_payment_status,Order.SourcePaymentStatus.UNPAID)
+  self.assertEqual(ImportBatch.objects.get().filename,'daily-orders.xlsx')
+  billed_order=Order.objects.get(order_date=date(2026,12,11))
+  self.assertEqual(billed_order.billing_status,Order.BillingStatus.BILLED)
+  self.assertEqual(billed_order.source_payment_status,Order.SourcePaymentStatus.PAID)
+
+  summary_response=self.client.get(
+   '/api/orders/billing-summary/',
+   {'from_date':'2026-12-10','to_date':'2026-12-11'},
+  )
+  self.assertEqual(summary_response.status_code,200,summary_response.data)
+  customer_summary=summary_response.data[0]
+  self.assertEqual(customer_summary['order_count'],2)
+  self.assertEqual(customer_summary['billed_order_count'],1)
+  self.assertEqual(customer_summary['unbilled_order_count'],1)
+  self.assertEqual(customer_summary['billed_amount'],Decimal('30.00'))
+  self.assertEqual(customer_summary['unbilled_amount'],Decimal('50.00'))
+  self.assertEqual(customer_summary['source_paid_order_count'],1)
+  self.assertEqual(customer_summary['source_unpaid_order_count'],1)
+
+  unbilled_customer_response=self.client.get(
+   '/api/orders/billing-summary/',
+   {'unbilled_only':'true'},
+  )
+  self.assertEqual(unbilled_customer_response.status_code,200,unbilled_customer_response.data)
+  self.assertEqual(len(unbilled_customer_response.data),1)
+  self.assertEqual(unbilled_customer_response.data[0]['customer_id'],order.customer_id)
+  self.assertEqual(unbilled_customer_response.data[0]['unbilled_order_count'],1)
+  self.assertEqual(unbilled_customer_response.data[0]['first_unbilled_date'],date(2026,12,10))
+  self.assertEqual(unbilled_customer_response.data[0]['last_unbilled_date'],date(2026,12,10))
+
+  billing_orders_response=self.client.get(
+   '/api/orders/billing-orders/',
+   {'customer':str(order.customer_id),'from_date':'2026-12-10','to_date':'2026-12-11'},
+  )
+  self.assertEqual(billing_orders_response.status_code,200,billing_orders_response.data)
+  self.assertEqual(len(billing_orders_response.data),2)
+  self.assertEqual(
+   {row['billing_status'] for row in billing_orders_response.data},
+   {Order.BillingStatus.BILLED,Order.BillingStatus.NOT_BILLED},
+  )
+  self.assertEqual(
+   {row['source_payment_status'] for row in billing_orders_response.data},
+   {Order.SourcePaymentStatus.PAID,Order.SourcePaymentStatus.UNPAID},
+  )
+
+  edit_response=self.client.patch(
+   f'/api/orders/{order.id}/',
+   {'lunch_amount':'55.00'},
+   format='json',
+  )
+  self.assertEqual(edit_response.status_code,200,edit_response.data)
+  order.refresh_from_db()
+  self.assertEqual(order.lunch_amount,Decimal('55.00'))
+  billed_edit_response=self.client.patch(
+   f'/api/orders/{billed_order.id}/',
+   {'lunch_amount':'35.00'},
+   format='json',
+  )
+  self.assertEqual(billed_edit_response.status_code,400)
+
+ def test_billing_summary_rejects_reversed_period(self):
+  response=self.client.get(
+   '/api/orders/billing-summary/',
+   {'from_date':'2026-12-12','to_date':'2026-12-01'},
+  )
+
+  self.assertEqual(response.status_code,400)
+  self.assertIn('to_date',response.data)
+
+ def test_import_keeps_zero_amount_not_billed_order_editable(self):
+  response=self.client.post(
+   '/api/imports/daily-orders/',
+   {'workbook':self.workbook_upload(include_zero_amount_order=True)},
+   format='multipart',
+  )
+
+  self.assertEqual(response.status_code,201,response.data)
+  self.assertEqual(response.data['imported_orders'],3)
+  zero_order=Order.objects.get(customer__name='Zero Amount Customer')
+  self.assertEqual(zero_order.total,Decimal('0.00'))
+  self.assertEqual(zero_order.billing_status,Order.BillingStatus.NOT_BILLED)
+  self.assertEqual(zero_order.source_payment_status,Order.SourcePaymentStatus.UNPAID)
+
+  edit_response=self.client.patch(
+   f'/api/orders/{zero_order.id}/',
+   {'lunch_amount':'35.00'},
+   format='json',
+  )
+  self.assertEqual(edit_response.status_code,200,edit_response.data)
+  zero_order.refresh_from_db()
+  self.assertEqual(zero_order.total,Decimal('35.00'))
+
+ def test_billing_orders_requires_customer(self):
+  response=self.client.get('/api/orders/billing-orders/')
+
+  self.assertEqual(response.status_code,400)
+  self.assertIn('customer',response.data)
+
+ def test_reimport_skips_exact_duplicate_orders(self):
+  self.client.post('/api/imports/daily-orders/',{'workbook':self.workbook_upload()},format='multipart')
+  response=self.client.post(
+   '/api/imports/daily-orders/',
+   {'workbook':self.workbook_upload()},
+   format='multipart',
+  )
+
+  self.assertEqual(response.status_code,201,response.data)
+  self.assertEqual(response.data['imported_orders'],0)
+  self.assertEqual(response.data['duplicate_imported_orders_skipped'],2)
+  self.assertEqual(response.data['import_errors'],1)
+  self.assertEqual(Order.objects.count(),2)
+
+ def test_reimport_refreshes_source_status_for_unbilled_imported_orders(self):
+  self.client.post('/api/imports/daily-orders/',{'workbook':self.workbook_upload()},format='multipart')
+  response=self.client.post(
+   '/api/imports/daily-orders/',
+   {'workbook':self.workbook_upload(paid_status='PAID')},
+   format='multipart',
+  )
+
+  self.assertEqual(response.status_code,201,response.data)
+  self.assertEqual(response.data['updated_imported_orders'],1)
+  order=Order.objects.get(order_date=date(2026,12,10))
+  self.assertEqual(order.source_payment_status,Order.SourcePaymentStatus.PAID)
+
+ def test_upload_rejects_non_xlsx_files(self):
+  response=self.client.post(
+   '/api/imports/daily-orders/',
+   {'workbook':SimpleUploadedFile('orders.csv',b'not an xlsx')},
+   format='multipart',
+  )
+
+  self.assertEqual(response.status_code,400)
+  self.assertIn('workbook',response.data)
+
+ def test_upload_rejects_invalid_xlsx_content(self):
+  response=self.client.post(
+   '/api/imports/daily-orders/',
+   {'workbook':SimpleUploadedFile('orders.xlsx',b'not a workbook')},
+   format='multipart',
+  )
+
+  self.assertEqual(response.status_code,400)
+  self.assertIn('workbook',response.data)
+
 class DashboardReportingTests(TestCase):
  def setUp(self):
   self.user=get_user_model().objects.create_user(username='dashboard-owner',password='StrongPass123!')
@@ -102,6 +302,63 @@ class DashboardReportingTests(TestCase):
   self.assertTrue(any(row['date']==today.isoformat() for row in charts['daily_sales_trend']))
   current_month=today.strftime('%Y-%m')
   self.assertTrue(any(row['month']==current_month for row in charts['monthly_revenue_trend']))
+
+ def test_dashboard_and_outstanding_report_include_excel_billing_flags(self):
+  today=timezone.localdate()
+  Order.objects.create(
+   customer=self.customer,order_date=today,
+   lunch_amount=Decimal('50.00'),
+   billing_status=Order.BillingStatus.BILLED,
+   source_payment_status=Order.SourcePaymentStatus.UNPAID,
+   entry_source=Order.Source.IMPORT,
+  )
+  Order.objects.create(
+   customer=self.customer,order_date=today,
+   breakfast_amount=Decimal('25.00'),
+   billing_status=Order.BillingStatus.BILLED,
+   source_payment_status=Order.SourcePaymentStatus.PAID,
+   entry_source=Order.Source.IMPORT,
+  )
+  linked_unpaid_order=Order.objects.create(
+   customer=self.customer,order_date=today,
+   extra_amount=Decimal('40.00'),
+   source_payment_status=Order.SourcePaymentStatus.UNPAID,
+   entry_source=Order.Source.IMPORT,
+  )
+  unbilled_order=Order.objects.create(
+   customer=self.customer,order_date=today,
+   lunch_amount=Decimal('30.00'),
+   source_payment_status=Order.SourcePaymentStatus.UNPAID,
+   entry_source=Order.Source.IMPORT,
+  )
+  finalize_bill(
+   customer=self.customer,order_ids=[linked_unpaid_order.id],start_date=today,
+   end_date=today,user=self.user,
+  )
+
+  dashboard=self.client.get('/api/dashboard/')
+  self.assertEqual(dashboard.status_code,200,dashboard.data)
+  self.assertEqual(dashboard.data['total_bills_generated'],3)
+  self.assertEqual(Decimal(dashboard.data['total_billed_amount']),Decimal('115.00'))
+  self.assertEqual(Decimal(dashboard.data['total_excel_paid_amount']),Decimal('25.00'))
+  self.assertEqual(dashboard.data['excel_paid_entries'],1)
+  self.assertEqual(Decimal(dashboard.data['total_outstanding_amount']),Decimal('90.00'))
+  self.assertEqual(dashboard.data['alerts']['unpaid_bills']['count'],2)
+  self.assertEqual(
+   {row['record_type'] for row in dashboard.data['alerts']['unpaid_bills']['items']},
+   {'Invoice','Workbook billed order'},
+  )
+
+  report=self.client.get(
+   '/api/reports/',
+   {'report_type':'outstanding','to_date':today.isoformat()},
+  )
+  self.assertEqual(report.status_code,200,report.data)
+  self.assertEqual(report.data['summary']['unpaid_bills'],2)
+  self.assertEqual(Decimal(report.data['summary']['outstanding']),Decimal('90.00'))
+  detail_table=next(table for table in report.data['tables'] if table['title']=='Unpaid bill details')
+  self.assertEqual(len(detail_table['rows']),2)
+  self.assertIn('Workbook billed order',{row['record_type'] for row in detail_table['rows']})
 
 class FinancialWorkflowTests(TestCase):
  def setUp(self):

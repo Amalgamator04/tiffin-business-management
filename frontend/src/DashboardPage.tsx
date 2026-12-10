@@ -26,17 +26,15 @@ type DashboardData = {
   extra_revenue: string;
   total_bills_generated: number;
   total_billed_amount: string;
-  total_payments_received: string;
+  total_excel_paid_amount: string;
+  excel_paid_entries: number;
   total_outstanding_amount: string;
   unbilled_orders: number;
   unbilled_amount: string;
-  advance_payments: string;
-  unallocated_payments: string;
   charts: {
     daily_sales_trend: Array<{ date: string; orders: number; sales: string }>;
     monthly_revenue_trend: Array<{ month: string; sales: string; breakfast: string; lunch: string; extra: string }>;
     category_revenue: Array<{ category: string; value: string }>;
-    payments_vs_outstanding: Array<{ month: string; payments_received: string; outstanding: string }>;
     top_customers: Array<{ customer: string; customer_code: string; order_value: string; orders: number }>;
     billed_vs_unbilled_orders: Array<{ status: string; orders: number; amount: string }>;
   };
@@ -47,7 +45,10 @@ type DashboardData = {
       amount: string;
       items: Array<{
         bill_id: string;
+        order_id?: string;
+        record_type: string;
         bill: string;
+        order_reference: string;
         bill_date: string;
         customer: string;
         customer_code: string;
@@ -61,7 +62,6 @@ type DashboardData = {
     };
     orders_not_billed: { count: number; amount: string };
     daily_order_mismatches: { count: number; items: Array<{ reconciliation_date: string; difference: number }> };
-    unallocated_payments: { count: number; amount: string };
     bills_pending_generation: { count: number; amount: string };
     unresolved_adjustments: { count: number };
   };
@@ -90,20 +90,18 @@ export default function DashboardPage() {
   });
 
   const kpis = data ? [
-    ['Total orders', data.total_orders, ''],
-    ['Total customers', data.total_customers, ''],
-    ['Total sales / order value', money(data.total_sales), ''],
-    ['Breakfast revenue', money(data.breakfast_revenue), ''],
-    ['Lunch revenue', money(data.lunch_revenue), ''],
-    ['Extra revenue', money(data.extra_revenue), ''],
-    ['Bills generated', data.total_bills_generated, money(data.total_billed_amount)],
-    ['Payments received', money(data.total_payments_received), ''],
-    ['Outstanding amount', money(data.total_outstanding_amount), ''],
-    ['Unbilled orders', data.unbilled_orders, ''],
-    ['Unbilled amount', money(data.unbilled_amount), ''],
-    ['Advance payments', money(data.advance_payments), ''],
-    ['Unallocated payments', money(data.unallocated_payments), ''],
-  ] as const : [];
+    { title: 'Total orders', value: data.total_orders, note: '' },
+    { title: 'Total customers', value: data.total_customers, note: '' },
+    { title: 'Total sales / order value', value: money(data.total_sales), note: '' },
+    { title: 'Breakfast revenue', value: money(data.breakfast_revenue), note: '' },
+    { title: 'Lunch revenue', value: money(data.lunch_revenue), note: '' },
+    { title: 'Extra revenue', value: money(data.extra_revenue), note: '' },
+    { title: 'Bills generated (G)', value: data.total_bills_generated, note: money(data.total_billed_amount) },
+    { title: 'Paid amount (H)', value: money(data.total_excel_paid_amount), note: `${data.excel_paid_entries} entries marked PAID` },
+    { title: 'Outstanding amount', value: money(data.total_outstanding_amount), note: '' },
+    { title: 'Unbilled orders', value: data.unbilled_orders, note: 'Open billing', to: data.unbilled_orders > 0 ? '/billing' : undefined },
+    { title: 'Unbilled amount', value: money(data.unbilled_amount), note: 'Open billing', to: data.unbilled_orders > 0 ? '/billing' : undefined },
+  ] : [];
 
   return (
     <>
@@ -118,19 +116,19 @@ export default function DashboardPage() {
 
       {error && <div className="alert" role="alert">{(error as Error).message}</div>}
       <div className="stats-grid owner-kpi-grid">
-        {isLoading ? <div className="panel">Loading business metrics…</div> : kpis.map(([title, value, note]) => (
-          <div className="stat-card" key={title}>
-            <div className="stat-top"><span>{title}</span></div>
-            <strong>{value}</strong>
-            {note && <small>{note}</small>}
-          </div>
-        ))}
+        {isLoading ? <div className="panel">Loading business metrics…</div> : kpis.map(({ title, value, note, to }) => {
+          const content = <><div className="stat-top"><span>{title}</span></div><strong>{value}</strong>{note && <small>{note}</small>}</>;
+          return to
+            ? <Link className="stat-card stat-card-link" key={title} to={to}>{content}</Link>
+            : <div className="stat-card" key={title}>{content}</div>;
+        })}
       </div>
 
       {data && (
         <>
           <div className="analytics-grid">
             <ChartPanel title="Daily sales trend">
+              <p className="analytics-card-subtitle">Orders from the last 30 days</p>
               <ResponsiveContainer width="100%" height={260}>
                 <LineChart data={data.charts.daily_sales_trend}>
                   <CartesianGrid strokeDasharray="3 3" />
@@ -153,32 +151,6 @@ export default function DashboardPage() {
                   <Bar dataKey="lunch" stackId="sales" fill="#D98250" />
                   <Bar dataKey="extra" stackId="sales" fill="#78845A" />
                 </BarChart>
-              </ResponsiveContainer>
-            </ChartPanel>
-            <ChartPanel title="Breakfast vs lunch vs extra">
-              <ResponsiveContainer width="100%" height={260}>
-                <PieChart>
-                  <Pie data={data.charts.category_revenue} dataKey="value" nameKey="category" outerRadius={85} label>
-                    {data.charts.category_revenue.map((entry, index) => (
-                      <Cell key={entry.category} fill={colors[index % colors.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip formatter={(value) => money(String(value))} />
-                  <Legend />
-                </PieChart>
-              </ResponsiveContainer>
-            </ChartPanel>
-            <ChartPanel title="Payments received vs outstanding">
-              <ResponsiveContainer width="100%" height={260}>
-                <LineChart data={data.charts.payments_vs_outstanding}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="month" tick={{ fontSize: 10 }} />
-                  <YAxis tick={{ fontSize: 10 }} />
-                  <Tooltip formatter={(value) => money(String(value))} />
-                  <Legend />
-                  <Line type="monotone" dataKey="payments_received" name="Payments" stroke="#D98250" strokeWidth={2} />
-                  <Line type="monotone" dataKey="outstanding" name="Outstanding" stroke="#B42318" strokeWidth={2} />
-                </LineChart>
               </ResponsiveContainer>
             </ChartPanel>
             <ChartPanel title="Top 10 customers by order value">
@@ -204,6 +176,7 @@ export default function DashboardPage() {
                   <Legend />
                 </PieChart>
               </ResponsiveContainer>
+              {data.unbilled_orders > 0 && <Link className="analytics-drilldown" to="/billing">Review unbilled orders</Link>}
             </ChartPanel>
           </div>
 
@@ -212,10 +185,9 @@ export default function DashboardPage() {
             <div className="dashboard-alert-grid">
               <AlertCard title="Customers with pending dues" count={data.alerts.customers_with_dues.count} detail={money(data.alerts.customers_with_dues.amount)} />
               <AlertCard title="Unpaid bills" count={data.alerts.unpaid_bills.count} detail={money(data.alerts.unpaid_bills.amount)} tone="danger" to="/unpaid-bills" />
-              <AlertCard title="Orders not yet billed" count={data.alerts.orders_not_billed.count} detail={money(data.alerts.orders_not_billed.amount)} />
+              <AlertCard title="Orders not yet billed" count={data.alerts.orders_not_billed.count} detail={money(data.alerts.orders_not_billed.amount)} to={data.alerts.orders_not_billed.count > 0 ? '/billing' : undefined} />
               <AlertCard title="Daily order count mismatches" count={data.alerts.daily_order_mismatches.count} detail="Pending reconciliation" />
-              <AlertCard title="Payments not allocated" count={data.alerts.unallocated_payments.count} detail={money(data.alerts.unallocated_payments.amount)} />
-              <AlertCard title="Bills pending generation" count={data.alerts.bills_pending_generation.count} detail={money(data.alerts.bills_pending_generation.amount)} />
+              <AlertCard title="Bills pending generation" count={data.alerts.bills_pending_generation.count} detail={money(data.alerts.bills_pending_generation.amount)} to={data.alerts.bills_pending_generation.count > 0 ? '/billing' : undefined} />
               <AlertCard title="Unresolved adjustments" count={data.alerts.unresolved_adjustments.count} detail="Requires review" />
             </div>
             {data.alerts.customers_with_dues.items.length > 0 && (
@@ -230,23 +202,23 @@ export default function DashboardPage() {
 
           <section className="panel unpaid-bills-panel">
             <div className="panel-head">
-              <div><h2>Unpaid bills</h2><p>{data.alerts.unpaid_bills.count} bills · {money(data.alerts.unpaid_bills.amount)} outstanding</p></div>
+              <div><h2>Unpaid bills</h2><p>{data.alerts.unpaid_bills.count} unpaid bills / Excel entries · {money(data.alerts.unpaid_bills.amount)} outstanding</p></div>
               <Link className="secondary" to="/unpaid-bills">View all unpaid bills</Link>
             </div>
             {data.alerts.unpaid_bills.items.length ? (
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>Bill date</th><th>Bill number</th><th>Customer</th><th>Billed</th><th>Paid</th><th>Balance due</th><th>Last payment</th><th>Days overdue</th></tr></thead>
+                  <thead><tr><th>Date</th><th>Record</th><th>Bill / order reference</th><th>Customer</th><th>Billed</th><th>Paid</th><th>Balance due</th><th>Status</th></tr></thead>
                   <tbody>{data.alerts.unpaid_bills.items.map((bill) => (
                     <tr key={bill.bill_id}>
                       <td>{bill.bill_date}</td>
-                      <td>{bill.bill}</td>
+                      <td>{bill.record_type==='Workbook billed order'?'Excel row':'Invoice'}</td>
+                      <td>{bill.record_type==='Workbook billed order'?bill.order_reference:bill.bill}</td>
                       <td>{bill.customer} · {bill.customer_code}</td>
                       <td>{money(bill.bill_amount)}</td>
                       <td>{money(bill.paid_amount)}</td>
                       <td><strong>{money(bill.balance_due)}</strong></td>
-                      <td>{bill.last_payment_date || '—'}</td>
-                      <td>{bill.days_outstanding}</td>
+                      <td>{bill.payment_status}</td>
                     </tr>
                   ))}</tbody>
                 </table>

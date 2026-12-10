@@ -1,9 +1,16 @@
 import logging
+import tempfile
+import uuid
 from decimal import Decimal
+from io import StringIO
+from pathlib import Path
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import connection, transaction
 from django.db.utils import OperationalError
-from django.db.models import DecimalField, F, Q, Sum, Value
+from django.db.models import Count, DecimalField, F, Max, Min, Q, Sum, Value
 from django.db.models.functions import Coalesce
+from django.utils.dateparse import parse_date
 from django.utils import timezone
 from django.shortcuts import get_object_or_404
 from rest_framework import viewsets
@@ -14,7 +21,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import Customer, Order, Bill, Payment, DailyReconciliation, AuditLog, InvoiceSettings, PaymentAllocation
+from .models import Customer, Order, Bill, Payment, DailyReconciliation, AuditLog, InvoiceSettings, PaymentAllocation, ImportBatch
 from .serializers import (CustomerSerializer, OrderSerializer, BillSerializer, PaymentSerializer,
     FinalizeBillSerializer, AllocateSerializer, ReconciliationSerializer, PaymentAllocationSerializer, InvoiceSettingsSerializer,
     RegisterSerializer, BillPaymentSerializer)
@@ -60,7 +67,7 @@ class OrderViewSet(viewsets.ModelViewSet):
     queryset=Order.objects.select_related('customer').all()
     serializer_class=OrderSerializer
     search_fields=['customer__name','customer__customer_code','order_number','remarks']
-    filterset_fields=['customer','order_date','billing_status','status']
+    filterset_fields=['customer','order_date','billing_status','source_payment_status','status']
     ordering_fields=['order_date','created_at']
     def get_queryset(self):
         qs=super().get_queryset()
@@ -68,6 +75,73 @@ class OrderViewSet(viewsets.ModelViewSet):
         if self.request.query_params.get('from_date'): qs=qs.filter(order_date__gte=self.request.query_params['from_date'])
         if self.request.query_params.get('to_date'): qs=qs.filter(order_date__lte=self.request.query_params['to_date'])
         return qs
+    @action(detail=False,methods=['get'],url_path='billing-summary')
+    def billing_summary(self,request):
+        date_filters={}
+        for parameter,field in (('from_date','order_date__gte'),('to_date','order_date__lte')):
+            value=request.query_params.get(parameter)
+            if value:
+                parsed=parse_date(value)
+                if parsed is None:
+                    raise ValidationError({parameter:'Enter a valid date in YYYY-MM-DD format.'})
+                date_filters[field]=parsed
+        if date_filters.get('order_date__gte') and date_filters.get('order_date__lte') and date_filters['order_date__gte']>date_filters['order_date__lte']:
+            raise ValidationError({'to_date':'End date must be on or after start date.'})
+        unbilled_only=request.query_params.get('unbilled_only')=='true'
+        amount=F('breakfast_amount')+F('lunch_amount')+F('extra_amount')
+        orders=Order.objects.filter(status=Order.Status.ACTIVE,**date_filters)
+        if unbilled_only:
+            orders=orders.filter(billing_status=Order.BillingStatus.NOT_BILLED)
+        summary=orders.values(
+            'customer_id','customer__name','customer__customer_code',
+        ).annotate(
+            order_count=Count('id'),
+            billed_order_count=Count('id',filter=Q(billing_status=Order.BillingStatus.BILLED)),
+            unbilled_order_count=Count('id',filter=Q(billing_status=Order.BillingStatus.NOT_BILLED)),
+            billed_amount=Sum(amount,filter=Q(billing_status=Order.BillingStatus.BILLED)),
+            unbilled_amount=Sum(amount,filter=Q(billing_status=Order.BillingStatus.NOT_BILLED)),
+            source_paid_order_count=Count('id',filter=Q(source_payment_status=Order.SourcePaymentStatus.PAID)),
+            source_unpaid_order_count=Count('id',filter=Q(source_payment_status=Order.SourcePaymentStatus.UNPAID)),
+            unknown_source_payment_order_count=Count('id',filter=Q(source_payment_status=Order.SourcePaymentStatus.UNKNOWN)),
+            first_unbilled_date=Min('order_date',filter=Q(billing_status=Order.BillingStatus.NOT_BILLED)),
+            last_unbilled_date=Max('order_date',filter=Q(billing_status=Order.BillingStatus.NOT_BILLED)),
+        ).order_by('customer__name','customer__customer_code')
+        return Response([{
+            'customer_id':row['customer_id'],
+            'customer_name':row['customer__name'],
+            'customer_code':row['customer__customer_code'],
+            'order_count':row['order_count'],
+            'billed_order_count':row['billed_order_count'],
+            'unbilled_order_count':row['unbilled_order_count'],
+            'billed_amount':row['billed_amount'] or Decimal('0.00'),
+            'unbilled_amount':row['unbilled_amount'] or Decimal('0.00'),
+            'source_paid_order_count':row['source_paid_order_count'],
+            'source_unpaid_order_count':row['source_unpaid_order_count'],
+            'unknown_source_payment_order_count':row['unknown_source_payment_order_count'],
+            'first_unbilled_date':row['first_unbilled_date'],
+            'last_unbilled_date':row['last_unbilled_date'],
+        } for row in summary])
+    @action(detail=False,methods=['get'],url_path='billing-orders')
+    def billing_orders(self,request):
+        customer_id=request.query_params.get('customer')
+        if not customer_id:
+            raise ValidationError({'customer':'Select a customer to view billing orders.'})
+        date_filters={}
+        for parameter,field in (('from_date','order_date__gte'),('to_date','order_date__lte')):
+            value=request.query_params.get(parameter)
+            if value:
+                parsed=parse_date(value)
+                if parsed is None:
+                    raise ValidationError({parameter:'Enter a valid date in YYYY-MM-DD format.'})
+                date_filters[field]=parsed
+        if date_filters.get('order_date__gte') and date_filters.get('order_date__lte') and date_filters['order_date__gte']>date_filters['order_date__lte']:
+            raise ValidationError({'to_date':'End date must be on or after start date.'})
+        orders=Order.objects.filter(
+            customer_id=customer_id,
+            status=Order.Status.ACTIVE,
+            **date_filters,
+        ).select_related('customer').order_by('order_date','created_at')
+        return Response(OrderSerializer(orders,many=True).data)
     def perform_create(self,serializer):
         serializer.save(created_by=self.request.user)
     def perform_update(self,serializer):
@@ -98,6 +172,42 @@ class OrderViewSet(viewsets.ModelViewSet):
         OrderEvent.objects.create(order=order,event_type='CANCELLED',old_values=before,new_values={'status':'CANCELLED'},reason=reason,performed_by=request.user)
         AuditLog.objects.create(actor=request.user,action='ORDER_CANCELLED',entity_type='Order',entity_id=str(order.id),before_data=before,after_data={'status':'CANCELLED'},reason=reason)
         return Response(OrderSerializer(order).data)
+
+class DailyOrdersWorkbookImportView(APIView):
+    parser_classes=(MultiPartParser,FormParser)
+
+    def post(self,request):
+        workbook=request.FILES.get('workbook')
+        if not workbook:
+            raise ValidationError({'workbook':'Choose an XLSX workbook to import.'})
+        if Path(workbook.name).suffix.lower()!='.xlsx':
+            raise ValidationError({'workbook':'Upload an .xlsx workbook.'})
+        if workbook.size>25*1024*1024:
+            raise ValidationError({'workbook':'Workbook must be 25 MB or smaller.'})
+
+        with tempfile.TemporaryDirectory() as directory:
+            temp_path=Path(directory)/f'{uuid.uuid4().hex}.xlsx'
+            with temp_path.open('wb') as destination:
+                for chunk in workbook.chunks():
+                    destination.write(chunk)
+            try:
+                call_command(
+                    'import_workbook',
+                    str(temp_path),
+                    commit=True,
+                    create_customers=True,
+                    daily_orders_only=True,
+                    created_by=str(request.user.pk),
+                    stdout=StringIO(),
+                )
+            except CommandError as error:
+                raise ValidationError({'workbook':str(error)}) from error
+            batch=ImportBatch.objects.get(filename=temp_path.name,created_by=request.user)
+            batch.filename=workbook.name
+            batch.save(update_fields=['filename','updated_at'])
+
+        return Response(batch.summary,status=201)
+
 
 class BillViewSet(viewsets.ReadOnlyModelViewSet):
     queryset=Bill.objects.select_related('customer').prefetch_related('items__order').all()

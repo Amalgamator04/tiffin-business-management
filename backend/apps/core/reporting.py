@@ -165,7 +165,9 @@ def _bill_timeline(bills, as_of):
         last_payment = payment.get('last_payment')
         rows.append({
             'bill_id': str(bill.id),
+            'record_type': 'Invoice',
             'bill': bill.bill_number,
+            'order_reference': '',
             'bill_date': bill.bill_date,
             'customer': bill.customer.name,
             'customer_code': bill.customer.customer_code,
@@ -180,6 +182,20 @@ def _bill_timeline(bills, as_of):
             'payment_status': status,
         })
     return rows
+
+
+def _workbook_unpaid_orders(as_of, customer_id=None):
+    orders = Order.objects.filter(
+        status='ACTIVE',
+        billing_status='BILLED',
+        source_payment_status='UNPAID',
+        order_date__lte=as_of,
+    ).exclude(
+        bill_items__bill__status='FINALIZED',
+    )
+    if customer_id:
+        orders = orders.filter(customer_id=customer_id)
+    return orders.select_related('customer').distinct().order_by('order_date','created_at')
 
 
 def _advance_and_unallocated(as_of, customer_id=None):
@@ -335,14 +351,38 @@ def build_dashboard_data():
     unbilled_amount = _amount(unbilled['breakfast']) + _amount(unbilled['lunch']) + _amount(unbilled['extra'])
 
     bills = Bill.objects.filter(status='FINALIZED')
-    bill_total = _amount(bills.aggregate(value=Sum('grand_total'))['value'])
     unpaid_bill_rows = [
         row for row in _bill_timeline(bills.filter(bill_date__lte=today), today)
         if row['balance_due'] > 0
     ]
+    for order in _workbook_unpaid_orders(today):
+        unpaid_bill_rows.append({
+            'bill_id': f'workbook-order-{order.id}',
+            'order_id': str(order.id),
+            'record_type': 'Workbook billed order',
+            'bill': '',
+            'order_reference': order.order_number,
+            'bill_date': order.order_date,
+            'customer': order.customer.name,
+            'customer_code': order.customer.customer_code,
+            'phone_number': order.customer.phone_number,
+            'area': order.customer.area,
+            'address': order.customer.address,
+            'bill_amount': order.total,
+            'paid_amount': Decimal('0.00'),
+            'balance_due': order.total,
+            'last_payment_date': None,
+            'days_outstanding': max(0,(today-order.order_date).days),
+            'payment_status': 'UNPAID (EXCEL)',
+        })
     unpaid_bill_rows.sort(key=lambda row: (row['days_outstanding'], row['balance_due']), reverse=True)
     outstanding = sum((row['balance_due'] for row in unpaid_bill_rows), Decimal('0.00'))
     payments_received = _amount(Payment.objects.filter(status='ACTIVE').aggregate(value=Sum('amount'))['value'])
+    excel_paid = active_orders.filter(source_payment_status='PAID').aggregate(
+        count=Count('id'),
+        amount=Sum(F('breakfast_amount')+F('lunch_amount')+F('extra_amount')),
+    )
+    excel_paid_amount = _amount(excel_paid['amount'])
     advance, unallocated_amount = _advance_and_unallocated(today)
     daily, monthly, payments_vs_outstanding = _monthly_charts(today)
 
@@ -384,6 +424,13 @@ def build_dashboard_data():
                 'amount': Decimal('0.00'),
             })
             row['amount'] += due
+    for order in _workbook_unpaid_orders(today):
+        row = customer_dues.setdefault(order.customer_id, {
+            'customer': order.customer.name,
+            'customer_code': order.customer.customer_code,
+            'amount': Decimal('0.00'),
+        })
+        row['amount'] += order.total
     pending_customers = sorted(customer_dues.values(), key=lambda row: row['amount'], reverse=True)[:10]
     pending_amount = sum((row['amount'] for row in customer_dues.values()), Decimal('0.00'))
 
@@ -453,9 +500,11 @@ def build_dashboard_data():
         'breakfast_revenue': str(breakfast),
         'lunch_revenue': str(lunch),
         'extra_revenue': str(extra),
-        'total_bills_generated': bills.count(),
-        'total_billed_amount': str(bill_total),
+        'total_bills_generated': billed_orders['count'],
+        'total_billed_amount': str(billed_amount),
         'total_payments_received': str(payments_received),
+        'total_excel_paid_amount': str(excel_paid_amount),
+        'excel_paid_entries': excel_paid['count'],
         'total_outstanding_amount': str(outstanding),
         'unbilled_orders': unbilled['count'],
         'unbilled_amount': str(unbilled_amount),
@@ -532,6 +581,32 @@ def _outstanding_rows(as_of, customer_id=None):
             row['age_61_89'] += due
         else:
             row['age_90_plus'] += due
+    for order in _workbook_unpaid_orders(as_of,customer_id):
+        row = totals.setdefault(order.customer_id, {
+            'customer_id': str(order.customer_id),
+            'customer': order.customer.name,
+            'customer_code': order.customer.customer_code,
+            'phone_number': order.customer.phone_number,
+            'area': order.customer.area,
+            'address': order.customer.address,
+            'previous_outstanding': Decimal('0.00'),
+            'current_bills': Decimal('0.00'),
+            'outstanding': Decimal('0.00'),
+            'age_0_30': Decimal('0.00'),
+            'age_31_60': Decimal('0.00'),
+            'age_61_89': Decimal('0.00'),
+            'age_90_plus': Decimal('0.00'),
+        })
+        row['outstanding'] += order.total
+        age = (as_of - order.order_date).days
+        if age <= 30:
+            row['age_0_30'] += order.total
+        elif age <= 60:
+            row['age_31_60'] += order.total
+        elif age <= 89:
+            row['age_61_89'] += order.total
+        else:
+            row['age_90_plus'] += order.total
     return totals
 
 
@@ -773,9 +848,22 @@ def build_report_data(report_type, params):
         previous = _outstanding_rows(start - timedelta(days=1), customer_id) if start else {}
         current_bills = _bill_queryset(start, end, customer_id).values('customer_id').annotate(total=Sum('grand_total'))
         bill_totals = {str(item['customer_id']): _amount(item['total']) for item in current_bills}
-        received = {}
-        for payment in _payment_queryset(start, end, customer_id).values('customer_id').annotate(total=Sum('amount')):
-            received[str(payment['customer_id'])] = _amount(payment['total'])
+        workbook_billed = _order_queryset(start, end, customer_id).filter(
+            billing_status='BILLED',
+        ).exclude(
+            bill_items__bill__status='FINALIZED',
+        ).values('customer_id').annotate(
+            total=Sum(F('breakfast_amount')+F('lunch_amount')+F('extra_amount')),
+        )
+        for item in workbook_billed:
+            key = str(item['customer_id'])
+            bill_totals[key] = bill_totals.get(key,Decimal('0.00')) + _amount(item['total'])
+        excel_paid = _order_queryset(start, end, customer_id).filter(
+            source_payment_status='PAID',
+        ).values('customer_id').annotate(
+            total=Sum(F('breakfast_amount')+F('lunch_amount')+F('extra_amount')),
+        )
+        excel_paid_totals = {str(item['customer_id']):_amount(item['total']) for item in excel_paid}
         rows = []
         for customer_key, due in due_totals.items():
             customer_advance, customer_unallocated = _advance_and_unallocated(
@@ -791,7 +879,7 @@ def build_report_data(report_type, params):
                 'address': due['address'],
                 'previous_outstanding': previous.get(customer_key, {}).get('outstanding', Decimal('0.00')),
                 'current_bills': bill_totals.get(str(customer_key), Decimal('0.00')),
-                'payments_received': received.get(str(customer_key), Decimal('0.00')),
+                'excel_paid_amount': excel_paid_totals.get(str(customer_key), Decimal('0.00')),
                 'outstanding': due['outstanding'],
                 'advance': customer_advance,
                 'unallocated': customer_unallocated,
@@ -813,6 +901,28 @@ def build_report_data(report_type, params):
             )
             if row['balance_due'] > 0
         ]
+        unpaid_bills.extend({
+            'bill_id': '',
+            'order_id': str(order.id),
+            'record_type': 'Workbook billed order',
+            'bill': '',
+            'order_reference': order.order_number,
+            'bill_date': order.order_date,
+            'customer': order.customer.name,
+            'customer_code': order.customer.customer_code,
+            'phone_number': order.customer.phone_number,
+            'area': order.customer.area,
+            'address': order.customer.address,
+            'bill_amount': order.total,
+            'paid_amount': Decimal('0.00'),
+            'balance_due': order.total,
+            'last_payment_date': None,
+            'days_outstanding': max(0,(report_end-order.order_date).days),
+            'payment_status': 'UNPAID (EXCEL)',
+        } for order in _workbook_unpaid_orders(report_end,customer_id) if (
+            (not start or order.order_date>=start)
+            and (not end or order.order_date<=end)
+        ))
         summary['unpaid_bills'] = len(unpaid_bills)
         summary['period_unpaid_amount'] = sum(
             (row['balance_due'] for row in unpaid_bills if not start or row['bill_date'] >= start),
@@ -821,13 +931,14 @@ def build_report_data(report_type, params):
         tables = [
             _report_table(title, [
             ('customer', 'Customer'), ('customer_code', 'Customer ID'), ('previous_outstanding', 'Previous outstanding'),
-            ('current_bills', 'Current bills'), ('payments_received', 'Payments received'),
+            ('current_bills', 'Current bills'), ('excel_paid_amount', 'Paid (Excel)'),
             ('outstanding', 'Outstanding'), ('advance', 'Advance'), ('unallocated', 'Unallocated'),
             ('age_0_30', '0–30 days'), ('age_31_60', '31–60 days'),
             ('age_61_89', '61–89 days'), ('age_90_plus', '90+ days'),
             ], rows),
             _report_table('Unpaid bill details', [
-                ('bill_date', 'Bill date'), ('bill', 'Bill number'), ('customer', 'Customer'),
+                ('bill_date', 'Bill / order date'), ('record_type', 'Record'), ('bill', 'Bill number'),
+                ('order_reference', 'Excel order'), ('customer', 'Customer'),
                 ('customer_code', 'Customer ID'), ('bill_amount', 'Bill amount'),
                 ('paid_amount', 'Paid amount'), ('balance_due', 'Unpaid amount'),
                 ('last_payment_date', 'Last payment date'), ('days_outstanding', 'Days outstanding'),

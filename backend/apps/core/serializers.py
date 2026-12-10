@@ -45,7 +45,7 @@ class CustomerSerializer(serializers.ModelSerializer):
 class OrderSerializer(serializers.ModelSerializer):
     total=serializers.DecimalField(max_digits=12,decimal_places=2,read_only=True)
     customer_name=serializers.CharField(source='customer.name',read_only=True)
-    class Meta: model=Order; fields='__all__'; read_only_fields=('id','order_number','billing_status','status','created_at','updated_at','created_by','updated_by','version')
+    class Meta: model=Order; fields='__all__'; read_only_fields=('id','order_number','billing_status','source_payment_status','status','created_at','updated_at','created_by','updated_by','version')
     def validate(self,data):
         for f in ('breakfast_amount','lunch_amount','extra_amount'):
             if data.get(f,Decimal('0'))<0: raise serializers.ValidationError({f:'Amount cannot be negative.'})

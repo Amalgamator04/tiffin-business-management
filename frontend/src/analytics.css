@@ -18,6 +18,12 @@
   margin-bottom: 14px;
 }
 
+.analytics-card-subtitle {
+  margin: -8px 0 10px;
+  color: #78845a;
+  font-size: 0.8rem;
+}
+
 .dashboard-alert-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -206,6 +212,64 @@
   padding: 10px 11px;
   color: #788493;
   font-size: 12px;
+}
+
+.billing-customer-picker .customer-option-list {
+  position: static;
+  margin-top: 5px;
+  max-height: 320px;
+  border-color: var(--color-border);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(57, 47, 42, 0.16);
+}
+
+.customer-option-list button.billing-customer-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 13px;
+  text-align: left;
+}
+
+.billing-customer-option + .billing-customer-option {
+  border-top: 1px solid var(--color-border);
+}
+
+.billing-customer-option-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.billing-customer-option-main strong {
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.billing-customer-option-main small {
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.billing-customer-option-amount {
+  flex: 0 0 auto;
+  color: #A95132;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.billing-customer-option-hint {
+  padding: 9px 13px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-muted);
+  font-size: 11px;
 }
 
 .report-date-fields {
@@ -575,6 +639,91 @@ body,
   box-shadow: 0 2px 8px rgba(57, 47, 42, 0.045);
 }
 
+.stat-card-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.stat-card-link:hover {
+  border-color: #D8A78D;
+  transform: translateY(-1px);
+}
+
+.stat-card-link:focus-visible,
+.order-billing-link:focus-visible {
+  outline: 2px solid var(--color-secondary);
+  outline-offset: 2px;
+}
+
+.order-billing-link {
+  display: inline-flex;
+  text-decoration: none;
+}
+
+.order-billing-link:hover {
+  filter: brightness(0.96);
+}
+
+.orders-date-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.daily-order-filter {
+  display: grid;
+  gap: 7px;
+  color: var(--color-muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.daily-order-filter select {
+  min-width: 120px;
+  padding: 10px 11px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  color: var(--color-text);
+  background: var(--color-card);
+  font: inherit;
+}
+
+.daily-order-filter select:focus {
+  border-color: var(--color-secondary);
+  box-shadow: 0 0 0 3px #F8E8DC;
+}
+
+.daily-orders-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.daily-orders-pagination > div {
+  display: flex;
+  gap: 8px;
+}
+
+.analytics-drilldown {
+  display: inline-flex;
+  margin-top: 8px;
+  color: var(--color-primary);
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.analytics-drilldown:hover {
+  text-decoration: underline;
+}
+
 .brand-icon,
 .primary {
   border-color: var(--color-primary);
@@ -625,6 +774,27 @@ body,
 .amber-pill {
   color: #9B5B36;
   background: #FBEEE3;
+}
+
+.unbilled-pill {
+  color: #B85C38;
+  background: #FBE8DA;
+}
+
+.unbilled-customer-row td,
+.unbilled-order-row td {
+  color: #A95132;
+  background: #FFF8F2;
+}
+
+.unbilled-customer-row td:first-child,
+.unbilled-order-row td:first-child {
+  box-shadow: inset 3px 0 #D98250;
+}
+
+.unbilled-customer-name {
+  color: #B85C38;
+  font-weight: 700;
 }
 
 .secondary,

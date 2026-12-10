@@ -34,6 +34,7 @@ class Customer(TimeStamped):
 class Order(TimeStamped):
     class Status(models.TextChoices): ACTIVE='ACTIVE'; CANCELLED='CANCELLED'
     class BillingStatus(models.TextChoices): NOT_BILLED='NOT_BILLED'; BILLED='BILLED'
+    class SourcePaymentStatus(models.TextChoices): UNKNOWN='UNKNOWN'; PAID='PAID'; UNPAID='UNPAID'
     class Source(models.TextChoices): MANUAL='MANUAL'; BULK='BULK'; IMPORT='IMPORT'; GOOGLE_SHEETS='GOOGLE_SHEETS'
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
     order_number=models.CharField(max_length=32,unique=True,blank=True)
@@ -45,6 +46,7 @@ class Order(TimeStamped):
     remarks=models.TextField(blank=True)
     status=models.CharField(max_length=12,choices=Status.choices,default=Status.ACTIVE)
     billing_status=models.CharField(max_length=12,choices=BillingStatus.choices,default=BillingStatus.NOT_BILLED,db_index=True)
+    source_payment_status=models.CharField(max_length=8,choices=SourcePaymentStatus.choices,default=SourcePaymentStatus.UNKNOWN,db_index=True)
     entry_source=models.CharField(max_length=20,choices=Source.choices,default=Source.MANUAL)
     created_by=models.ForeignKey(settings.AUTH_USER_MODEL,null=True,blank=True,on_delete=models.SET_NULL,related_name='orders_created')
     updated_by=models.ForeignKey(settings.AUTH_USER_MODEL,null=True,blank=True,on_delete=models.SET_NULL,related_name='orders_updated')

@@ -58,10 +58,10 @@ If `py -3` is not available, create the virtual environment with your installed 
 ### 3. Create database tables
 
 ```powershell
-.\backend\.venv\Scripts\python.exe backend\manage.py migrate --run-syncdb
+.\backend\.venv\Scripts\python.exe backend\manage.py migrate --fake-initial
 ```
 
-The core app currently has no Django migration files, so `--run-syncdb` creates its tables along with applying Django's built-in migrations. Run this after changing the database configuration or pulling schema changes.
+The core app has an initial schema migration and follow-up migrations. `--fake-initial` lets databases created by earlier `--run-syncdb` setups mark the existing core tables as initialized, then apply new schema changes such as imported paid-status fields. New databases apply all migrations normally.
 
 ### 4. Add fictional test/demo data
 
@@ -80,6 +80,24 @@ The generator will not add a second demo dataset if its tagged records already e
 ```
 
 It will refuse to remove tagged data if real, untagged business records depend on it. Do not use `--clear` against a database containing real records.
+
+## Clear local business data
+
+`clear_tiffin_data.py` previews the Tiffin business records it would clear while keeping login accounts and invoice settings. The script refuses non-debug, non-local, non-PostgreSQL, and production-named databases. It does not delete media files.
+
+Preview first:
+
+```powershell
+.\backend\.venv\Scripts\python.exe .\clear_tiffin_data.py
+```
+
+To clear the displayed records, run with `--execute` and type `CLEAR TIFFIN BUSINESS DATA` when prompted:
+
+```powershell
+.\backend\.venv\Scripts\python.exe .\clear_tiffin_data.py --execute
+```
+
+The script has not been run as part of this change. Back up the database before using it.
 
 ## Start the application
 
@@ -181,12 +199,16 @@ Invoice PDFs are generated from finalized bill snapshots. Regeneration updates t
 ## Troubleshooting
 
 - **Database connection error:** Confirm PostgreSQL is running and `.env` has the correct `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST=127.0.0.1`, and `POSTGRES_PORT`.
-- **Missing table:** Run `.\backend\.venv\Scripts\python.exe backend\manage.py migrate --run-syncdb`.
+- **Missing table or column:** Run `.\backend\.venv\Scripts\python.exe backend\manage.py migrate --fake-initial`.
 - **CORS error:** Use the local URLs in `.env.example` or add the frontend origin you opened to `CORS_ALLOWED_ORIGINS`.
 - **Empty dashboard:** Sign in, then create demo data in a separate local database using the seed command.
 - **PowerShell blocks scripts:** Use the documented `powershell -ExecutionPolicy Bypass -File ...` command for the individual local script.
 
 ## Historical workbook import
+
+To import daily orders from the workbook in the app, open **Daily Orders**, choose the `.xlsx` file, and select **Import daily orders**. This imports the `Daily Orders` sheet, including its **Bill Prepared** and **Paid** flags, creates customer records when needed, skips exact duplicate orders, and reports the number of rows that need review. The **Paid** flag is saved as workbook status only, not as a payment transaction. Rows with blank/zero amounts are still imported when they have a date and customer, so you can edit the amount before billing; bills still require a positive total. Rows marked not billed remain available for bill generation; the other financial worksheets are not imported.
+
+On the **Dashboard**, **Bills generated (G)** counts daily-order rows marked **BILLED** and shows their order value; **Paid amount (H)** sums rows marked **PAID**. The **Unpaid Bills** page includes rows marked **BILLED/UNPAID** from the workbook as well as unpaid invoices generated in the app. Excel status totals are workbook-reported amounts, not payment transactions or fabricated invoice records. On **Billing**, search by customer name or code to see the date-range order statuses and generated invoices. Open a customer's orders; only **NOT BILLED** entries can be edited or selected for invoice generation. Already billed entries are locked and cannot be billed again. Invoices generated in the app link selected daily orders to bill items.
 
 The workbook import command is separate from demo-data generation. Start with a dry run against a local copy:
 

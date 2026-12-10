@@ -4,9 +4,11 @@
 
 - Separate React + TypeScript + Vite frontend and Django REST backend.
 - PostgreSQL local development configuration.
+- Initial core schema migration and follow-up order status migration.
 - Customer, order, bill, bill-item, payment, allocation, reconciliation, audit, import, sync-job/conflict and legacy financial models.
 - JWT authentication endpoints, public user registration and Django admin.
 - Customer/order/bill/payment/reconciliation REST endpoints.
+- Customer-searchable billing view by date range, with per-order billed/unbilled and workbook paid/unpaid statuses; only unbilled orders can be edited or invoiced. Dashboard and outstanding balances also include workbook G/H classifications without fabricating historical invoice/payment transactions.
 - Transactional bill finalization with order row locks and exact order-ID linking.
 - Manual payment allocation validation and customer/bill ownership checks.
 - Bill PDF generation and regeneration from bill-item snapshots.
@@ -17,11 +19,10 @@
 
 ## Not yet complete / not verified
 
-This is an initial runnable project foundation, not a certified production release. Django checks, PostgreSQL connectivity and local schema setup have been verified, and the frontend production build passes. The full automated Django test suite is not yet verified: the unmigrated core app causes Django's test database setup to create core tables before the built-in auth tables they reference.
+This is an initial runnable project foundation, not a certified production release. The 30-test core suite passes using an isolated SQLite test database, and the frontend production build passes. The PostgreSQL test suite and existing-database migration have not been verified in this environment.
 
 The following need completion before real business use:
 
-- Generate and review formal initial Django migrations. The current local setup applies built-in migrations and creates the unmigrated app tables with `migrate --run-syncdb`.
 - Complete the React customer creation, grouped bill preview/finalization and payment allocation user interfaces.
 - Complete ledger-based statement with running balance, outstanding ageing and advance-credit application semantics.
 - Complete controlled bill cancellation/correction and payment reversal services.
@@ -32,4 +33,4 @@ The following need completion before real business use:
 - Add PostgreSQL concurrency, frontend and Playwright end-to-end tests.
 - Verify backup/restore and production deployment.
 
-Do not import the workbook into a live production database until the dry-run report is reviewed and historical bill/payment links have been reconciled.
+Do not import the workbook into a live production database until the dry-run report and daily-order status mappings have been reviewed.
