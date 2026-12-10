@@ -88,8 +88,8 @@ export default function ReportsPage() {
   const [downloading, setDownloading] = useState(false);
 
   const customers = useQuery({
-    queryKey: ['customers'],
-    queryFn: () => api<CustomerResponse>('/customers/?page_size=200'),
+    queryKey: ['customers', customerSearch],
+    queryFn: () => api<CustomerResponse>(`/customers/?search=${encodeURIComponent(customerSearch)}`),
   });
   const customerRows = useMemo(
     () => (customers.data ? (Array.isArray(customers.data) ? customers.data : customers.data.results) : []),

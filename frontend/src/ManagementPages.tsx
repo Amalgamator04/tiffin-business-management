@@ -91,8 +91,8 @@ export function CustomerManagement() {
   const [search, setSearch] = useState('');
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
   const customers = useQuery({
-    queryKey: ['customers'],
-    queryFn: () => api<ListResponse<CustomerRecord>>('/customers/?page_size=100'),
+    queryKey: ['customers', search],
+    queryFn: () => api<ListResponse<CustomerRecord>>(`/customers/?search=${encodeURIComponent(search)}`),
   });
   const rows = listItems(customers.data);
   const filteredRows = rows.filter((customer) =>

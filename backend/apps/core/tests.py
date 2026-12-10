@@ -85,6 +85,23 @@ class RegistrationTests(TestCase):
   self.assertEqual(response.status_code,400)
   self.assertFalse(get_user_model().objects.filter(username='new-owner').exists())
 
+class CustomerSearchTests(TestCase):
+ def setUp(self):
+  user=get_user_model().objects.create_user(username='customer-search-owner',password='StrongPass123!')
+  self.client=APIClient()
+  self.client.force_authenticate(user=user)
+
+ def test_customer_search_finds_matches_beyond_first_page_and_by_display_name(self):
+  for index in range(55):
+   Customer.objects.create(name=f'A Customer {index:02}')
+  target=Customer.objects.create(name='Z Customer',display_name='Twinkel')
+
+  response=self.client.get('/api/customers/',{'search':'Twinkel'})
+
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(response.data['count'],1)
+  self.assertEqual(response.data['results'][0]['id'],str(target.id))
+
 class DailyOrdersWorkbookImportTests(TestCase):
  def setUp(self):
   self.user=get_user_model().objects.create_user(username='workbook-owner',password='StrongPass123!')

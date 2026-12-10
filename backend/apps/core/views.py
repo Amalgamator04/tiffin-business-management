@@ -55,7 +55,7 @@ class HealthView(APIView):
 class CustomerViewSet(viewsets.ModelViewSet):
     queryset=Customer.objects.all()
     serializer_class=CustomerSerializer
-    search_fields=['name','customer_code','phone_number','distinguishing_label']
+    search_fields=['name','display_name','customer_code','phone_number','distinguishing_label']
     filterset_fields=['is_active']
     ordering_fields=['name','created_at']
     def perform_update(self,serializer):
