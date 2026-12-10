@@ -5,7 +5,6 @@ import { API_BASE_URL, api, getToken } from './api';
 type ReportType =
   | 'daily'
   | 'monthly'
-  | 'customers'
   | 'billing'
   | 'bill_timeline'
   | 'payments'
@@ -30,7 +29,6 @@ type CustomerResponse = Customer[] | { results: Customer[] };
 const reportOptions: Array<{ value: ReportType; label: string }> = [
   { value: 'daily', label: 'Daily Business Report' },
   { value: 'monthly', label: 'Monthly Sales Report' },
-  { value: 'customers', label: 'Customer-wise Report' },
   { value: 'billing', label: 'Billing Report' },
   { value: 'bill_timeline', label: 'Bill Payment Timeline' },
   { value: 'payments', label: 'Payment Collection Report' },
