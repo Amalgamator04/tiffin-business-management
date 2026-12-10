@@ -115,7 +115,7 @@ export default function DashboardPage() {
       </div>
 
       <aside className="dashboard-zero-order-note" role="note">
-        <strong>Note:</strong> Some orders are listed in the excel data as <strong>Unbilled with ₹0 order value</strong>. These records still contain the customer&apos;s name and order date, even though no amount has been recorded. They have been retained for the owner&apos;s reference and visibility, so the owner is aware that these orders exist and can review them if needed.
+        <strong>Note:</strong> Some orders are listed in the excel data as <strong>Unbilled with ₹0 order value</strong>. These records still contain the customer&apos;s name and order date, even though no amount has been recorded. They have been retained for the owner&apos;s reference and visibility, so the owner is aware that these orders exist and can review them if needed. <strong>Example:</strong> Komal&apos;s order on 2026-07-06 has a ₹0.00 total and is marked NOT BILLED and UNPAID.
       </aside>
 
       {error && <div className="alert" role="alert">{(error as Error).message}</div>}
