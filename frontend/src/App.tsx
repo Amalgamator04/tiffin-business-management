@@ -24,6 +24,8 @@ function Billing(){
   const [invoicePaymentStatus,setInvoicePaymentStatus]=useState('ALL');
   const [startDate,setStartDate]=useState(today.slice(0,8)+'01');
   const [endDate,setEndDate]=useState(today);
+  const [unbilledFromDate,setUnbilledFromDate]=useState('');
+  const [unbilledToDate,setUnbilledToDate]=useState('');
   const [billDate,setBillDate]=useState(today);
   const [selectedOrders,setSelectedOrders]=useState<string[]>([]);
   const [message,setMessage]=useState('');
@@ -36,9 +38,16 @@ function Billing(){
     enabled:Boolean(customer),
     queryFn:()=>api<BillingOrder[]>(`/orders/billing-orders/?${new URLSearchParams({customer,from_date:startDate,to_date:endDate})}`),
   });
+  const unbilledDateRangeValid=!unbilledFromDate||!unbilledToDate||unbilledFromDate<=unbilledToDate;
   const {data:unbilledCustomerData,refetch:refreshUnbilledCustomerSummary,error:unbilledCustomerError,isLoading:isUnbilledCustomerLoading}=useQuery({
-    queryKey:['unbilled-customer-summary'],
-    queryFn:()=>api<BillingOrderSummary[]>('/orders/billing-summary/?unbilled_only=true'),
+    queryKey:['unbilled-customer-summary',unbilledFromDate,unbilledToDate],
+    enabled:unbilledDateRangeValid,
+    queryFn:()=>{
+      const parameters=new URLSearchParams({unbilled_only:'true'});
+      if(unbilledFromDate)parameters.set('from_date',unbilledFromDate);
+      if(unbilledToDate)parameters.set('to_date',unbilledToDate);
+      return api<BillingOrderSummary[]>(`/orders/billing-summary/?${parameters.toString()}`);
+    },
   });
   const {data:billingSummaryData,refetch:refreshBillingSummary,error:billingSummaryError,isLoading:isBillingSummaryLoading}=useQuery({
     queryKey:['order-billing-summary',startDate,endDate],
@@ -82,7 +91,6 @@ function Billing(){
   const selectedTotal=unbilledOrders
     .filter((order)=>selectedOrderIds.includes(order.id))
     .reduce((total,order)=>total+Number(order.breakfast_amount)+Number(order.lunch_amount)+Number(order.extra_amount),0);
-
   useEffect(()=>{
     if(!reviewCustomerId||reviewCustomerId!==customer||isBillingOrdersLoading)return;
     setSelectedOrders(unbilledOrders.map((order)=>order.id));
@@ -108,8 +116,8 @@ function Billing(){
     setCustomer(item.customer_id);
     setCustomerSearch(`${item.customer_name} · ${item.customer_code}`);
     setCustomerDropdownOpen(false);
-    setStartDate(item.first_unbilled_date||startDate);
-    setEndDate(item.last_unbilled_date||endDate);
+    setStartDate(unbilledFromDate||item.first_unbilled_date||startDate);
+    setEndDate(unbilledToDate||item.last_unbilled_date||endDate);
     setSelectedOrders([]);
     setEditingOrder(null);
     setReviewCustomerId(item.customer_id);
@@ -257,10 +265,15 @@ function Billing(){
       </div>
     </section>
     <section className="panel">
-      <div className="panel-head"><div><h2>Customers with orders NOT BILLED</h2><p>All dates, independent of the invoice period below. Review their entries and generate bills for the selected range.</p></div></div>
+      <div className="panel-head"><div><h2>Customers with orders NOT BILLED</h2><p>Filter unbilled customer totals and dates by order date. Leave the range blank to include all dates.</p></div></div>
+      <div className="report-filters billing-filters">
+        <label>Order date from<input type="date" value={unbilledFromDate} onChange={(event)=>setUnbilledFromDate(event.target.value)}/></label>
+        <label>Order date to<input type="date" value={unbilledToDate} onChange={(event)=>setUnbilledToDate(event.target.value)}/></label>
+        <button className="secondary" type="button" disabled={!unbilledFromDate&&!unbilledToDate} onClick={()=>{setUnbilledFromDate('');setUnbilledToDate('');}}>Clear date range</button>
+      </div>
       <div className="table-wrap">
         <table><thead><tr><th>Customer</th><th>Unbilled entries</th><th>Unbilled amount</th><th>First unbilled date</th><th>Last unbilled date</th><th></th></tr></thead>
-          <tbody>{isUnbilledCustomerLoading?<tr><td colSpan={6} className="empty">Loading customers with unbilled orders…</td></tr>:visibleUnbilledCustomers.length?visibleUnbilledCustomers.map((item)=>(
+          <tbody>{!unbilledDateRangeValid?<tr><td colSpan={6} className="empty">The start date must be on or before the end date.</td></tr>:isUnbilledCustomerLoading?<tr><td colSpan={6} className="empty">Loading customers with unbilled orders…</td></tr>:visibleUnbilledCustomers.length?visibleUnbilledCustomers.map((item)=>(
             <tr key={item.customer_id} className="unbilled-customer-row"><td className="unbilled-customer-name">{item.customer_name} · {item.customer_code}</td><td>{item.unbilled_order_count}</td><td>{money(item.unbilled_amount)}</td><td>{item.first_unbilled_date||'—'}</td><td>{item.last_unbilled_date||'—'}</td><td><button className="primary" type="button" onClick={()=>reviewUnbilledCustomer(item)}>Review &amp; generate</button></td></tr>
           )):<tr><td colSpan={6} className="empty">{unbilledCustomers.length?'No customers match this search.':'No unbilled orders found.'}</td></tr>}</tbody>
         </table>

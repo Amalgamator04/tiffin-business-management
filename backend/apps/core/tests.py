@@ -112,6 +112,30 @@ class CustomerSearchTests(TestCase):
   self.assertEqual(response.data['count'],75)
   self.assertEqual(len(response.data['results']),75)
 
+class BillingUnbilledDateRangeTests(TestCase):
+ def setUp(self):
+  user=get_user_model().objects.create_user(username='billing-range-owner',password='StrongPass123!')
+  self.client=APIClient()
+  self.client.force_authenticate(user=user)
+
+ def test_unbilled_customer_summary_respects_date_range(self):
+  customer=Customer.objects.create(name='Range Customer')
+  Order.objects.create(customer=customer,order_date=date(2026,6,9),breakfast_amount=25)
+  Order.objects.create(customer=customer,order_date=date(2026,6,10),breakfast_amount=40)
+  Order.objects.create(customer=customer,order_date=date(2026,6,10),breakfast_amount=60,billing_status=Order.BillingStatus.BILLED)
+  Order.objects.create(customer=customer,order_date=date(2026,6,11),breakfast_amount=30)
+
+  response=self.client.get(
+   '/api/orders/billing-summary/',
+   {'unbilled_only':'true','from_date':'2026-06-10','to_date':'2026-06-10'},
+  )
+
+  self.assertEqual(response.status_code,200,response.data)
+  self.assertEqual(len(response.data),1)
+  self.assertEqual(response.data[0]['customer_id'],customer.id)
+  self.assertEqual(response.data[0]['unbilled_order_count'],1)
+  self.assertEqual(response.data[0]['unbilled_amount'],Decimal('40.00'))
+
 class DailyOrdersWorkbookImportTests(TestCase):
  def setUp(self):
   self.user=get_user_model().objects.create_user(username='workbook-owner',password='StrongPass123!')
