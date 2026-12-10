@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react'; import {NavLink,Route,Routes,useNavigate,useLocation} from 'react-router-dom'; import {LayoutDashboard,Users,ClipboardList,ReceiptIndianRupee,Wallet,FileBarChart,Settings,LogOut,Menu,Plus,Search,RefreshCw,CircleAlert,Pencil,Save,X} from 'lucide-react'; import {useQuery} from '@tanstack/react-query'; import {api,getToken} from './api'; import {CustomerManagement,OrderManagement} from './ManagementPages'; import DashboardPage from './DashboardPage'; import ReportsPage from './ReportsPage'; import UnpaidBillsPage from './UnpaidBillsPage'; import InvoicePdfActions,{fetchInvoicePdf,savePdf} from './InvoicePdfActions'; import InvoiceSettingsForm from './InvoiceSettingsForm'; import BillPaymentAction from './BillPaymentAction';
+import {useEffect,useRef,useState} from 'react'; import {NavLink,Route,Routes,useNavigate,useLocation} from 'react-router-dom'; import {LayoutDashboard,Users,ClipboardList,ReceiptIndianRupee,Wallet,FileBarChart,Settings,LogOut,Menu,Plus,Search,RefreshCw,CircleAlert,Pencil,Save,X} from 'lucide-react'; import {useQuery} from '@tanstack/react-query'; import {API_BASE_URL,api,getToken} from './api'; import {CustomerManagement,OrderManagement} from './ManagementPages'; import DashboardPage from './DashboardPage'; import ReportsPage from './ReportsPage'; import UnpaidBillsPage from './UnpaidBillsPage'; import InvoicePdfActions,{fetchInvoicePdf,savePdf} from './InvoicePdfActions'; import InvoiceSettingsForm from './InvoiceSettingsForm'; import BillPaymentAction from './BillPaymentAction';
 type BillingOrderSummary={customer_id:string;customer_name:string;customer_code:string;order_count:number;billed_order_count:number;unbilled_order_count:number;billed_amount:string;unbilled_amount:string;source_paid_order_count:number;source_unpaid_order_count:number;unknown_source_payment_order_count:number;first_unbilled_date:string|null;last_unbilled_date:string|null};
 type BillingOrder={id:string;order_date:string;breakfast_amount:string;lunch_amount:string;extra_amount:string;remarks:string;billing_status:string;source_payment_status:string};
 type BillingOrderEdit=Pick<BillingOrder,'id'|'order_date'|'breakfast_amount'|'lunch_amount'|'extra_amount'|'remarks'>;
@@ -453,7 +453,53 @@ function Payments(){
   </>;
 }
 function Reports(){return <ReportsPage/>}
-function SettingsPage(){return <><PageTitle title="Settings & integrations" subtitle="Configure your business and connected services."/><InvoiceSettingsForm/><div className="panel"><h2>Google Sheets integration</h2><p className="panel-sub">PostgreSQL remains the source of truth. Add server-side Google credentials and spreadsheet ID before enabling synchronization.</p><span className="pill amber-pill">Not configured</span><p className="muted">See docs/GOOGLE_SHEETS_SYNC.md for setup and security notes.</p></div></>}
+function SettingsPage(){
+  const [isExportingOrders,setIsExportingOrders]=useState(false);
+  const [orderExportError,setOrderExportError]=useState('');
+
+  async function exportDatabaseOrders(){
+    setIsExportingOrders(true);
+    setOrderExportError('');
+    try{
+      const headers=new Headers();
+      const token=getToken();
+      if(token)headers.set('Authorization',`Bearer ${token}`);
+      const response=await fetch(`${API_BASE_URL}/orders/export-xlsx/`,{headers});
+      if(!response.ok)throw new Error(`Order export failed (HTTP ${response.status}).`);
+      const file=await response.blob();
+      const url=URL.createObjectURL(file);
+      const link=document.createElement('a');
+      link.href=url;
+      link.download=`database-orders-${new Date().toISOString().slice(0,10)}.xlsx`;
+      link.click();
+      window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(error){
+      setOrderExportError((error as Error).message);
+    }finally{
+      setIsExportingOrders(false);
+    }
+  }
+
+  return <>
+    <PageTitle title="Settings & integrations" subtitle="Configure your business and connected services."/>
+    <InvoiceSettingsForm/>
+    <div className="panel">
+      <div className="panel-head">
+        <div><h2>Database order export</h2><p>Download one Excel row per order, including imported and manual records.</p></div>
+        <button className="table-action" type="button" disabled={isExportingOrders} onClick={()=>void exportDatabaseOrders()}>
+          {isExportingOrders?'Preparing…':'Export Excel'}
+        </button>
+      </div>
+      {orderExportError&&<div className="alert" role="alert">{orderExportError}</div>}
+    </div>
+    <div className="panel">
+      <h2>Google Sheets integration</h2>
+      <p className="panel-sub">PostgreSQL remains the source of truth. Add server-side Google credentials and spreadsheet ID before enabling synchronization.</p>
+      <span className="pill amber-pill">Not configured</span>
+      <p className="muted">See docs/GOOGLE_SHEETS_SYNC.md for setup and security notes.</p>
+    </div>
+  </>;
+}
 function Login(){const [username,setUsername]=useState('');const [password,setPassword]=useState('');const [error,setError]=useState('');const navigate=useNavigate();const location=useLocation();const registrationComplete=location.state?.registrationComplete;async function submit(e:React.FormEvent){e.preventDefault();setError('');try{const result=await api<any>('/auth/token/',{method:'POST',body:JSON.stringify({username,password})});localStorage.setItem('access_token',result.access);localStorage.setItem('refresh_token',result.refresh);navigate('/')}catch(err){setError((err as Error).message)}}return <div className="login-wrap"><div className="panel login-card"><div className="brand-icon">T</div><h1>Welcome back</h1><p>Sign in to your business workspace.</p>{registrationComplete&&<div className="success-text" role="status">Account created. You can now sign in.</div>}<form onSubmit={submit}><label>Username<input value={username} onChange={e=>setUsername(e.target.value)} required autoComplete="username"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/></label>{error&&<div className="alert" role="alert">{error}</div>}<button className="primary full">Sign in</button></form><p className="auth-switch">New here? <NavLink to="/register">Create an account</NavLink></p></div></div>}
 function Register(){const [username,setUsername]=useState('');const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [passwordConfirm,setPasswordConfirm]=useState('');const [error,setError]=useState('');const navigate=useNavigate();async function submit(e:React.FormEvent){e.preventDefault();setError('');try{await api('/auth/register/',{method:'POST',body:JSON.stringify({username,email,password,password_confirm:passwordConfirm})});navigate('/login',{state:{registrationComplete:true}})}catch(err){setError((err as Error).message)}}return <div className="login-wrap"><div className="panel login-card"><div className="brand-icon">T</div><h1>Create your account</h1><p>Register to access your business workspace.</p><form onSubmit={submit}><label>Username<input value={username} onChange={e=>setUsername(e.target.value)} required autoComplete="username"/></label><label>Email (optional)<input type="email" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="new-password"/></label><label>Confirm password<input type="password" value={passwordConfirm} onChange={e=>setPasswordConfirm(e.target.value)} required autoComplete="new-password"/></label>{error&&<div className="alert" role="alert">{error}</div>}<button className="primary full">Create account</button></form><p className="auth-switch">Already registered? <NavLink to="/login">Sign in</NavLink></p></div></div>}
 function PageTitle({title,subtitle}:{title:string;subtitle:string}){return <div className="page-heading"><div><h1>{title}</h1><p>{subtitle}</p></div></div>}

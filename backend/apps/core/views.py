@@ -2,12 +2,13 @@ import logging
 import tempfile
 import uuid
 from decimal import Decimal
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection, transaction
 from django.db.utils import OperationalError
+from django.http import HttpResponse
 from django.db.models import Count, DecimalField, F, Max, Min, Q, Sum, Value
 from django.db.models.functions import Coalesce
 from django.utils.dateparse import parse_date
@@ -148,6 +149,58 @@ class OrderViewSet(viewsets.ModelViewSet):
             **date_filters,
         ).select_related('customer').order_by('order_date','created_at')
         return Response(OrderSerializer(orders,many=True).data)
+    @action(detail=False,methods=['get'],url_path='export-xlsx')
+    def export_xlsx(self,request):
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill
+
+        workbook=Workbook()
+        sheet=workbook.active
+        sheet.title='Orders'
+        headers=[
+            'Order ID','Order number','Customer ID','Customer name','Customer code','Order date',
+            'Breakfast (INR)','Lunch (INR)','Extra (INR)','Total (INR)','Remarks',
+            'Billing status','Workbook payment status','Order status','Entry source','Created at',
+        ]
+        sheet.append(headers)
+        for cell in sheet[1]:
+            cell.font=Font(bold=True,color='FFFFFF')
+            cell.fill=PatternFill('solid',fgColor='B85C38')
+        orders=Order.objects.select_related('customer').order_by('order_date','created_at')
+        for order in orders.iterator():
+            sheet.append([
+                str(order.id),
+                order.order_number,
+                str(order.customer_id),
+                order.customer.name,
+                order.customer.customer_code,
+                order.order_date.isoformat(),
+                float(order.breakfast_amount),
+                float(order.lunch_amount),
+                float(order.extra_amount),
+                float(order.total),
+                order.remarks,
+                order.billing_status,
+                order.source_payment_status,
+                order.status,
+                order.entry_source,
+                order.created_at.isoformat(),
+            ])
+        for row in sheet.iter_rows(min_row=2,min_col=7,max_col=10):
+            for cell in row:
+                cell.number_format='"₹" #,##0.00'
+        sheet.freeze_panes='A2'
+        sheet.auto_filter.ref=sheet.dimensions
+        for column,width in {'A':38,'B':22,'C':38,'D':28,'E':20,'F':14,'G':18,'H':18,'I':18,'J':18,'K':32,'L':18,'M':24,'N':16,'O':20,'P':32}.items():
+            sheet.column_dimensions[column].width=width
+        output=BytesIO()
+        workbook.save(output)
+        response=HttpResponse(
+            output.getvalue(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        response['Content-Disposition']='attachment; filename="database-orders.xlsx"'
+        return response
     def perform_create(self,serializer):
         serializer.save(created_by=self.request.user)
     def perform_update(self,serializer):

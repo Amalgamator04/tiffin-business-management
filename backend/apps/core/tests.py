@@ -23,7 +23,7 @@ from .management.commands.seed_demo_data import (
  calculate_financial_totals,
 )
 from .reporting import bill_financial_summary, build_report_data
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
 class HealthViewTests(SimpleTestCase):
  def setUp(self):
@@ -135,6 +135,49 @@ class BillingUnbilledDateRangeTests(TestCase):
   self.assertEqual(response.data[0]['customer_id'],customer.id)
   self.assertEqual(response.data[0]['unbilled_order_count'],1)
   self.assertEqual(response.data[0]['unbilled_amount'],Decimal('40.00'))
+
+class OrderExportTests(TestCase):
+ def setUp(self):
+  user=get_user_model().objects.create_user(username='order-export-owner',password='StrongPass123!')
+  self.client=APIClient()
+  self.client.force_authenticate(user=user)
+
+ def test_order_export_contains_every_order_as_a_row(self):
+  customer=Customer.objects.create(name='Export Customer')
+  Order.objects.create(
+   customer=customer,
+   order_date=date(2026,6,10),
+   breakfast_amount=Decimal('25.00'),
+   lunch_amount=Decimal('40.00'),
+   billing_status=Order.BillingStatus.BILLED,
+   source_payment_status=Order.SourcePaymentStatus.PAID,
+   entry_source=Order.Source.IMPORT,
+  )
+  Order.objects.create(
+   customer=customer,
+   order_date=date(2026,6,11),
+   extra_amount=Decimal('15.00'),
+   status=Order.Status.CANCELLED,
+  )
+
+  response=self.client.get('/api/orders/export-xlsx/')
+
+  self.assertEqual(response.status_code,200)
+  self.assertIn('database-orders.xlsx',response['Content-Disposition'])
+  workbook=load_workbook(BytesIO(response.content),data_only=True)
+  sheet=workbook['Orders']
+  self.assertEqual(sheet.max_row,3)
+  self.assertEqual(sheet['D2'].value,'Export Customer')
+  self.assertEqual(sheet['G2'].value,25)
+  self.assertEqual(sheet['H2'].value,40)
+  self.assertEqual(sheet['J2'].value,65)
+  self.assertEqual(sheet['M2'].value,Order.SourcePaymentStatus.PAID)
+  self.assertEqual(sheet['N3'].value,Order.Status.CANCELLED)
+  workbook.close()
+
+ def test_order_export_requires_authentication(self):
+  response=APIClient().get('/api/orders/export-xlsx/')
+  self.assertEqual(response.status_code,401)
 
 class DailyOrdersWorkbookImportTests(TestCase):
  def setUp(self):
