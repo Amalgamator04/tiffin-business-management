@@ -3,6 +3,7 @@ import { Pencil, Plus, X } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from './api';
+import InvoicePdfActions from './InvoicePdfActions';
 
 type CustomerRecord = {
   id: string;
@@ -30,6 +31,7 @@ type OrderRecord = {
   extra_amount: string;
   remarks: string;
   billing_status: string;
+  bill: { id: string; bill_number: string } | null;
   source_payment_status: string;
   entry_source: string;
 };
@@ -587,10 +589,12 @@ export function OrderManagement() {
                       <td>{money(total)}</td>
                       <td>{source}</td>
                       <td>{order.billing_status === 'BILLED'
-                        ? <span className="pill green-pill">{order.billing_status}</span>
+                        ? <span className="billed-status"><span className="billed-status-dot" aria-hidden="true"/>Already billed</span>
                         : <Link to={`/billing?customer=${encodeURIComponent(order.customer)}`} className="pill amber-pill order-billing-link">{order.billing_status}</Link>}</td>
                       <td><span className={`pill ${order.source_payment_status === 'PAID' ? 'green-pill' : order.source_payment_status === 'UNPAID' ? 'amber-pill' : ''}`}>{order.source_payment_status === 'UNKNOWN' ? 'Unknown' : order.source_payment_status}</span></td>
-                      <td>{order.billing_status === 'BILLED' ? <span className="muted">Locked</span> : (
+                      <td>{order.billing_status === 'BILLED' ? order.bill
+                        ? <InvoicePdfActions billId={order.bill.id} billNumber={order.bill.bill_number} mode="download"/>
+                        : <span className="muted" title="This billed order has no linked invoice record.">No invoice PDF</span> : (
                         <button className="table-action" type="button" onClick={() => startEdit(order)}><Pencil size={14} /> Edit</button>
                       )}</td>
                     </tr>

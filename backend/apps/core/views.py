@@ -24,7 +24,7 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from .models import Customer, Order, Bill, Payment, DailyReconciliation, AuditLog, InvoiceSettings, PaymentAllocation, ImportBatch
-from .serializers import (CustomerSerializer, OrderSerializer, BillSerializer, PaymentSerializer,
+from .serializers import (CustomerSerializer, OrderSerializer, OrderInvoiceSerializer, BillSerializer, PaymentSerializer,
     FinalizeBillSerializer, AllocateSerializer, ReconciliationSerializer, PaymentAllocationSerializer, InvoiceSettingsSerializer,
     RegisterSerializer, BillPaymentSerializer)
 from .services import allocate_payment, build_bill_pdf
@@ -71,11 +71,15 @@ class CustomerViewSet(viewsets.ModelViewSet):
         return Response({'detail':'Customers are archived, not deleted. Set is_active=false.'},status=405)
 
 class OrderViewSet(viewsets.ModelViewSet):
-    queryset=Order.objects.select_related('customer').all()
+    queryset=Order.objects.select_related('customer').prefetch_related('bill_items__bill').all()
     serializer_class=OrderSerializer
     search_fields=['customer__name','customer__customer_code','order_number','remarks']
     filterset_fields=['customer','order_date','billing_status','source_payment_status','status']
     ordering_fields=['order_date','created_at']
+    def get_serializer_class(self):
+        if self.action in ('list','retrieve'):
+            return OrderInvoiceSerializer
+        return super().get_serializer_class()
     def get_queryset(self):
         qs=super().get_queryset()
         if self.request.query_params.get('unbilled')=='true': qs=qs.filter(billing_status='NOT_BILLED',status='ACTIVE')
@@ -147,8 +151,8 @@ class OrderViewSet(viewsets.ModelViewSet):
             customer_id=customer_id,
             status=Order.Status.ACTIVE,
             **date_filters,
-        ).select_related('customer').order_by('order_date','created_at')
-        return Response(OrderSerializer(orders,many=True).data)
+        ).select_related('customer').prefetch_related('bill_items__bill').order_by('order_date','created_at')
+        return Response(OrderInvoiceSerializer(orders,many=True,context={'request':request}).data)
     @action(detail=False,methods=['get'],url_path='export-xlsx')
     def export_xlsx(self,request):
         from openpyxl import Workbook

@@ -136,6 +136,55 @@ class BillingUnbilledDateRangeTests(TestCase):
   self.assertEqual(response.data[0]['unbilled_order_count'],1)
   self.assertEqual(response.data[0]['unbilled_amount'],Decimal('40.00'))
 
+class BillingOrderInvoiceTests(TestCase):
+ def setUp(self):
+  self.user=get_user_model().objects.create_user(username='billing-invoice-owner',password='StrongPass123!')
+  self.client=APIClient()
+  self.client.force_authenticate(user=self.user)
+  self.customer=Customer.objects.create(name='Invoice Customer')
+  self.order=Order.objects.create(
+   customer=self.customer,
+   order_date=date(2026,6,10),
+   breakfast_amount=Decimal('50.00'),
+  )
+
+ def test_billed_order_responses_include_linked_invoice(self):
+  bill=finalize_bill(
+   customer=self.customer,
+   order_ids=[self.order.id],
+   start_date=date(2026,6,10),
+   end_date=date(2026,6,10),
+   user=self.user,
+  )
+
+  billing_response=self.client.get(
+   '/api/orders/billing-orders/',
+   {'customer':str(self.customer.id),'from_date':'2026-06-10','to_date':'2026-06-10'},
+  )
+  orders_response=self.client.get('/api/orders/',{'from_date':'2026-06-10','to_date':'2026-06-10'})
+
+  self.assertEqual(billing_response.status_code,200)
+  self.assertEqual(billing_response.data[0]['bill'],{'id':str(bill.id),'bill_number':bill.bill_number})
+  self.assertEqual(orders_response.status_code,200)
+  self.assertEqual(orders_response.data['results'][0]['bill'],{'id':str(bill.id),'bill_number':bill.bill_number})
+
+ def test_workbook_billed_order_without_invoice_has_no_invoice_reference(self):
+  Order.objects.create(
+   customer=self.customer,
+   order_date=date(2026,6,11),
+   breakfast_amount=Decimal('30.00'),
+   billing_status=Order.BillingStatus.BILLED,
+   entry_source=Order.Source.IMPORT,
+  )
+
+  response=self.client.get(
+   '/api/orders/billing-orders/',
+   {'customer':str(self.customer.id),'from_date':'2026-06-11','to_date':'2026-06-11'},
+  )
+
+  self.assertEqual(response.status_code,200)
+  self.assertIsNone(response.data[0]['bill'])
+
 class OrderExportTests(TestCase):
  def setUp(self):
   user=get_user_model().objects.create_user(username='order-export-owner',password='StrongPass123!')

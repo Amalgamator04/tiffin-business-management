@@ -4,6 +4,7 @@ import { API_BASE_URL, api, getToken } from './api';
 type Props = {
   billId: string;
   billNumber: string;
+  mode?: 'generate' | 'download';
 };
 
 export async function fetchInvoicePdf(billId: string, regenerate: boolean): Promise<Blob> {
@@ -41,7 +42,7 @@ export function savePdf(pdf: Blob, billNumber: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function InvoicePdfActions({ billId, billNumber }: Props) {
+export default function InvoicePdfActions({ billId, billNumber, mode = 'generate' }: Props) {
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState('');
 
@@ -49,7 +50,7 @@ export default function InvoicePdfActions({ billId, billNumber }: Props) {
     setError('');
     setIsGenerating(true);
     try {
-      savePdf(await fetchInvoicePdf(billId, true), billNumber);
+      savePdf(await fetchInvoicePdf(billId, mode === 'generate'), billNumber);
     } catch (requestError) {
       setError((requestError as Error).message);
     } finally {
@@ -65,7 +66,7 @@ export default function InvoicePdfActions({ billId, billNumber }: Props) {
         disabled={isGenerating}
         onClick={generateAndDownload}
       >
-        {isGenerating ? 'Generating…' : 'Generate PDF'}
+        {isGenerating ? 'Preparing…' : mode === 'download' ? 'Download PDF' : 'Generate PDF'}
       </button>
       {error && <span className="invoice-action-error" role="alert">{error}</span>}
     </div>

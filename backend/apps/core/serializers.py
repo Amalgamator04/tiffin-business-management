@@ -56,6 +56,16 @@ class OrderSerializer(serializers.ModelSerializer):
     def create(self,validated_data): validated_data['created_by']=self.context['request'].user; return super().create(validated_data)
     def update(self,instance,validated_data): validated_data['updated_by']=self.context['request'].user; return super().update(instance,validated_data)
 
+class OrderInvoiceSerializer(OrderSerializer):
+    bill=serializers.SerializerMethodField()
+    class Meta(OrderSerializer.Meta):
+        fields='__all__'
+    def get_bill(self,obj):
+        bill_item=next(iter(obj.bill_items.all()),None)
+        if not bill_item:
+            return None
+        return {'id':str(bill_item.bill_id),'bill_number':bill_item.bill.bill_number}
+
 class BillItemSerializer(serializers.ModelSerializer):
     order_number=serializers.CharField(source='order.order_number',read_only=True)
     class Meta: model=BillItem; fields='__all__'
