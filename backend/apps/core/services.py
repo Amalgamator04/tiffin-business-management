@@ -28,6 +28,63 @@ def finalize_bill(*, customer, order_ids, start_date, end_date, user, bill_date=
     return bill
 
 @transaction.atomic
+def create_imported_billed_order_invoice(*, order_id, user):
+    try:
+        order=Order.objects.select_for_update().select_related('customer').get(pk=order_id)
+    except Order.DoesNotExist as error:
+        raise ValidationError('Order no longer exists.') from error
+    if order.status!=Order.Status.ACTIVE or order.billing_status!=Order.BillingStatus.BILLED:
+        raise ValidationError('Only active orders already marked billed can be invoiced here.')
+    if order.entry_source!=Order.Source.IMPORT:
+        raise ValidationError('This invoice recovery action is only for workbook-imported orders.')
+    existing_item=BillItem.objects.select_related('bill').filter(order=order).first()
+    if existing_item:
+        if existing_item.bill.status==Bill.Status.FINALIZED:
+            return existing_item.bill,False
+        raise ValidationError('This order is already linked to a non-finalized invoice.')
+    if order.total<=0:
+        raise ValidationError('A billed order must have a positive total to create an invoice.')
+
+    bill=Bill.objects.create(
+        customer=order.customer,
+        billing_period_start=order.order_date,
+        billing_period_end=order.order_date,
+        bill_date=timezone.localdate(),
+        subtotal=order.total,
+        grand_total=order.total,
+        status=Bill.Status.FINALIZED,
+        finalized_at=timezone.now(),
+        finalized_by=user,
+    )
+    BillItem.objects.create(
+        bill=bill,
+        order=order,
+        description_snapshot=order.remarks,
+        order_date_snapshot=order.order_date,
+        breakfast_amount_snapshot=order.breakfast_amount,
+        lunch_amount_snapshot=order.lunch_amount,
+        extra_amount_snapshot=order.extra_amount,
+        line_total=order.total,
+    )
+    BillEvent.objects.create(
+        bill=bill,
+        event_type='FINALIZED',
+        previous_state='IMPORTED_BILLED',
+        new_state=Bill.Status.FINALIZED,
+        reason='Invoice created for a workbook-imported order already marked billed.',
+        performed_by=user,
+    )
+    AuditLog.objects.create(
+        actor=user,
+        action='IMPORTED_BILLED_ORDER_INVOICED',
+        entity_type='Order',
+        entity_id=str(order.id),
+        after_data={'bill_number':bill.bill_number,'grand_total':str(bill.grand_total)},
+        reason='Created a formal invoice from an imported order already marked billed.',
+    )
+    return bill,True
+
+@transaction.atomic
 def allocate_payment(*, payment, allocations, user):
     payment=Payment.objects.select_for_update().get(pk=payment.pk)
     already=payment.allocations.aggregate(v=Sum('amount'))['v'] or Decimal('0.00')

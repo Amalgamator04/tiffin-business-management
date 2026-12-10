@@ -27,7 +27,7 @@ from .models import Customer, Order, Bill, Payment, DailyReconciliation, AuditLo
 from .serializers import (CustomerSerializer, OrderSerializer, OrderInvoiceSerializer, BillSerializer, PaymentSerializer,
     FinalizeBillSerializer, AllocateSerializer, ReconciliationSerializer, PaymentAllocationSerializer, InvoiceSettingsSerializer,
     RegisterSerializer, BillPaymentSerializer)
-from .services import allocate_payment, build_bill_pdf
+from .services import allocate_payment, build_bill_pdf, create_imported_billed_order_invoice
 from .reporting import build_dashboard_data, build_report_data, export_report
 
 logger = logging.getLogger(__name__)
@@ -153,6 +153,15 @@ class OrderViewSet(viewsets.ModelViewSet):
             **date_filters,
         ).select_related('customer').prefetch_related('bill_items__bill').order_by('order_date','created_at')
         return Response(OrderInvoiceSerializer(orders,many=True,context={'request':request}).data)
+    @action(detail=True,methods=['post'],url_path='create-invoice')
+    def create_invoice(self,request,pk=None):
+        order=self.get_object()
+        bill,created=create_imported_billed_order_invoice(order_id=order.pk,user=request.user)
+        return Response({
+            'bill_id':str(bill.id),
+            'bill_number':bill.bill_number,
+            'created':created,
+        },status=201 if created else 200)
     @action(detail=False,methods=['get'],url_path='export-xlsx')
     def export_xlsx(self,request):
         from openpyxl import Workbook

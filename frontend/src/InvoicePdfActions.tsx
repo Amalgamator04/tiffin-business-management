@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { API_BASE_URL, api, getToken } from './api';
 
 type Props = {
-  billId: string;
-  billNumber: string;
-  mode?: 'generate' | 'download';
+  billId?: string;
+  billNumber?: string;
+  orderId?: string;
+  mode?: 'generate' | 'download' | 'create';
+  onInvoiceCreated?: () => void;
 };
 
 export async function fetchInvoicePdf(billId: string, regenerate: boolean): Promise<Blob> {
@@ -42,17 +44,42 @@ export function savePdf(pdf: Blob, billNumber: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function InvoicePdfActions({ billId, billNumber, mode = 'generate' }: Props) {
+export default function InvoicePdfActions({
+  billId,
+  billNumber,
+  orderId,
+  mode = 'generate',
+  onInvoiceCreated,
+}: Props) {
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState('');
 
   async function generateAndDownload() {
     setError('');
     setIsGenerating(true);
+    let createdBill: { bill_id: string; bill_number: string; created: boolean } | null = null;
     try {
-      savePdf(await fetchInvoicePdf(billId, mode === 'generate'), billNumber);
+      let targetBillId = billId;
+      let targetBillNumber = billNumber;
+      let regenerate = mode === 'generate';
+      if (mode === 'create') {
+        if (!orderId) throw new Error('Order information is unavailable.');
+        createdBill = await api<{ bill_id: string; bill_number: string; created: boolean }>(
+          `/orders/${orderId}/create-invoice/`,
+          { method: 'POST' },
+        );
+        targetBillId = createdBill.bill_id;
+        targetBillNumber = createdBill.bill_number;
+        regenerate = createdBill.created;
+        onInvoiceCreated?.();
+      }
+      if (!targetBillId || !targetBillNumber) throw new Error('Invoice information is unavailable.');
+      savePdf(await fetchInvoicePdf(targetBillId, regenerate), targetBillNumber);
     } catch (requestError) {
-      setError((requestError as Error).message);
+      const errorMessage = (requestError as Error).message;
+      setError(createdBill
+        ? `Invoice ${createdBill.bill_number} ${createdBill.created ? 'was created' : 'is available'}, but its PDF could not be generated or downloaded: ${errorMessage}`
+        : errorMessage);
     } finally {
       setIsGenerating(false);
     }
@@ -66,7 +93,9 @@ export default function InvoicePdfActions({ billId, billNumber, mode = 'generate
         disabled={isGenerating}
         onClick={generateAndDownload}
       >
-        {isGenerating ? 'Preparing…' : mode === 'download' ? 'Download PDF' : 'Generate PDF'}
+        {isGenerating
+          ? mode === 'create' ? 'Creating…' : 'Preparing…'
+          : mode === 'download' ? 'Download PDF' : mode === 'create' ? 'Create invoice & PDF' : 'Generate PDF'}
       </button>
       {error && <span className="invoice-action-error" role="alert">{error}</span>}
     </div>

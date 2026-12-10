@@ -185,6 +185,50 @@ class BillingOrderInvoiceTests(TestCase):
   self.assertEqual(response.status_code,200)
   self.assertIsNone(response.data[0]['bill'])
 
+ def test_imported_billed_order_creates_one_formal_invoice_dated_today(self):
+  imported_order=Order.objects.create(
+   customer=self.customer,
+   order_date=date(2026,6,11),
+   breakfast_amount=Decimal('30.00'),
+   billing_status=Order.BillingStatus.BILLED,
+   source_payment_status=Order.SourcePaymentStatus.PAID,
+   entry_source=Order.Source.IMPORT,
+  )
+
+  response=self.client.post(f'/api/orders/{imported_order.id}/create-invoice/')
+
+  self.assertEqual(response.status_code,201,response.data)
+  bill=Bill.objects.get(pk=response.data['bill_id'])
+  self.assertEqual(bill.bill_date,timezone.localdate())
+  self.assertEqual(bill.billing_period_start,date(2026,6,11))
+  self.assertEqual(bill.billing_period_end,date(2026,6,11))
+  self.assertEqual(bill.grand_total,Decimal('30.00'))
+  self.assertEqual(bill.status,Bill.Status.FINALIZED)
+  self.assertEqual(imported_order.bill_items.count(),1)
+  self.assertEqual(Payment.objects.filter(customer=self.customer).count(),0)
+
+  with TemporaryDirectory() as media_root:
+   with override_settings(MEDIA_ROOT=media_root):
+    pdf_response=self.client.post(f'/api/bills/{bill.id}/generate-pdf/')
+    download_response=self.client.get(f'/api/bills/{bill.id}/pdf/')
+    try:
+     self.assertEqual(pdf_response.status_code,200,pdf_response.data)
+     self.assertEqual(download_response.status_code,200)
+     self.assertEqual(download_response['Content-Type'],'application/pdf')
+    finally:
+     download_response.close()
+
+  repeated_response=self.client.post(f'/api/orders/{imported_order.id}/create-invoice/')
+  self.assertEqual(repeated_response.status_code,200)
+  self.assertFalse(repeated_response.data['created'])
+  self.assertEqual(Bill.objects.filter(customer=self.customer).count(),1)
+
+ def test_only_imported_orders_already_marked_billed_can_create_invoice(self):
+  response=self.client.post(f'/api/orders/{self.order.id}/create-invoice/')
+
+  self.assertEqual(response.status_code,400)
+  self.assertFalse(Bill.objects.exists())
+
 class OrderExportTests(TestCase):
  def setUp(self):
   user=get_user_model().objects.create_user(username='order-export-owner',password='StrongPass123!')

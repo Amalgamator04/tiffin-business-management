@@ -528,7 +528,7 @@ export function OrderManagement() {
       </section>
       <section className="panel">
         <div className="panel-head">
-          <div><h2>{showAllOrders ? `All daily orders (${orderCount.toLocaleString('en-IN')})` : `Orders for ${ordersDate}`}</h2><p>Excel and manually entered orders appear here. Billing status is independent of payment status.</p></div>
+          <div><h2>{showAllOrders ? `All daily orders (${orderCount.toLocaleString('en-IN')})` : `Orders for ${ordersDate}`}</h2><p>Green dots mark billed rows. Imported billed rows without an invoice can create a one-order invoice dated today; Excel payment flags do not create app payment records.</p></div>
           <div className="orders-date-controls">
             <label className="date-filter">Show date<input type="date" value={ordersDate} onChange={(event) => {
               const orderDate = event.target.value;
@@ -594,7 +594,9 @@ export function OrderManagement() {
                       <td><span className={`pill ${order.source_payment_status === 'PAID' ? 'green-pill' : order.source_payment_status === 'UNPAID' ? 'amber-pill' : ''}`}>{order.source_payment_status === 'UNKNOWN' ? 'Unknown' : order.source_payment_status}</span></td>
                       <td>{order.billing_status === 'BILLED' ? order.bill
                         ? <InvoicePdfActions billId={order.bill.id} billNumber={order.bill.bill_number} mode="download"/>
-                        : <span className="muted" title="This billed order has no linked invoice record.">No invoice PDF</span> : (
+                        : order.entry_source === 'IMPORT'
+                          ? <InvoicePdfActions orderId={order.id} mode="create" onInvoiceCreated={()=>{void queryClient.invalidateQueries({queryKey:['orders']});}}/>
+                          : <span className="muted" title="This billed order has no linked invoice record.">No invoice PDF</span> : (
                         <button className="table-action" type="button" onClick={() => startEdit(order)}><Pencil size={14} /> Edit</button>
                       )}</td>
                     </tr>
