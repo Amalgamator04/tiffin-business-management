@@ -102,6 +102,16 @@ class CustomerSearchTests(TestCase):
   self.assertEqual(response.data['count'],1)
   self.assertEqual(response.data['results'][0]['id'],str(target.id))
 
+ def test_customer_list_honors_requested_page_size(self):
+  for index in range(75):
+   Customer.objects.create(name=f'Customer {index:03}')
+
+  response=self.client.get('/api/customers/',{'page_size':100})
+
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(response.data['count'],75)
+  self.assertEqual(len(response.data['results']),75)
+
 class DailyOrdersWorkbookImportTests(TestCase):
  def setUp(self):
   self.user=get_user_model().objects.create_user(username='workbook-owner',password='StrongPass123!')

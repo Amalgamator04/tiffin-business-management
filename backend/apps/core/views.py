@@ -19,6 +19,7 @@ from rest_framework.decorators import action
 from rest_framework.generics import CreateAPIView
 from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from .models import Customer, Order, Bill, Payment, DailyReconciliation, AuditLog, InvoiceSettings, PaymentAllocation, ImportBatch
@@ -29,6 +30,10 @@ from .services import allocate_payment, build_bill_pdf
 from .reporting import build_dashboard_data, build_report_data, export_report
 
 logger = logging.getLogger(__name__)
+
+class CustomerPagination(PageNumberPagination):
+    page_size_query_param='page_size'
+    max_page_size=1000
 
 class RegisterView(CreateAPIView):
     serializer_class = RegisterSerializer
@@ -55,6 +60,7 @@ class HealthView(APIView):
 class CustomerViewSet(viewsets.ModelViewSet):
     queryset=Customer.objects.all()
     serializer_class=CustomerSerializer
+    pagination_class=CustomerPagination
     search_fields=['name','display_name','customer_code','phone_number','distinguishing_label']
     filterset_fields=['is_active']
     ordering_fields=['name','created_at']

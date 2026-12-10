@@ -320,8 +320,8 @@ export function OrderManagement() {
   const [workbook, setWorkbook] = useState<File | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const customers = useQuery({
-    queryKey: ['customers'],
-    queryFn: () => api<ListResponse<CustomerRecord>>('/customers/?page_size=200'),
+    queryKey: ['customers', 'order-select'],
+    queryFn: () => api<ListResponse<CustomerRecord>>('/customers/?page_size=1000'),
   });
   const latestOrders = useQuery({
     queryKey: ['orders', 'latest-date', billingStatusFilter, sourcePaymentFilter],
