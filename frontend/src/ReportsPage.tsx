@@ -259,7 +259,7 @@ export default function ReportsPage() {
             : 'Filter, review, export and print business reports.'}</p>
         </div>
       </div>
-      {!customerId ? <section className="panel report-filters">
+      <section className="panel report-filters">
         <label>
           Report
           <select value={reportType} onChange={(event) => setReportType(event.target.value as ReportType)}>
@@ -342,30 +342,7 @@ export default function ReportsPage() {
           <button type="button" className="secondary" onClick={() => choosePreset('this-month')}>This month</button>
           <button type="button" className="secondary" onClick={() => choosePreset('previous-month')}>Previous month</button>
         </div>
-      </section> : (
-        <section className="panel customer-report-generator">
-          <div className="panel-head">
-            <div>
-              <h2>Customer report generator</h2>
-              <p>
-                Generate the account statement for {customerLookup.byId.get(customerId)?.display_name
-                  || customerLookup.byId.get(customerId)?.name
-                  || 'this customer'}.
-              </p>
-            </div>
-          </div>
-          <div className="customer-report-generator-fields">
-            <label>From<input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} /></label>
-            <label>To<input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} /></label>
-            <div className="report-preset-buttons">
-              <button type="button" className="secondary" onClick={() => choosePreset('today')}>Today</button>
-              <button type="button" className="secondary" onClick={() => choosePreset('yesterday')}>Yesterday</button>
-              <button type="button" className="secondary" onClick={() => choosePreset('this-month')}>This month</button>
-              <button type="button" className="secondary" onClick={() => choosePreset('previous-month')}>Previous month</button>
-            </div>
-          </div>
-        </section>
-      )}
+      </section>
 
       <div className="report-actions">
         <button className="primary" type="button" disabled={!canGenerate||report.isFetching} onClick={() => report.refetch()}>

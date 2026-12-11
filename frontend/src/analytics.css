@@ -332,7 +332,7 @@
 .customer-link {
   color: var(--color-primary);
   font-weight: 700;
-  text-decoration: none;
+  text-decoration: underline;
 }
 
 .customer-report-editor-filters {
@@ -340,31 +340,6 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 16px;
-}
-
-.customer-report-generator-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  align-items: end;
-}
-
-.customer-report-generator-fields label {
-  display: grid;
-  gap: 7px;
-  color: var(--color-muted);
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.customer-report-generator-fields input {
-  min-width: 0;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  padding: 10px 11px;
-  color: var(--color-text);
-  background: var(--color-card);
-  font: inherit;
 }
 
 .customer-report-editor-filters label {
@@ -720,7 +695,6 @@
   .dashboard-alert-grid,
   .report-summary-grid,
   .report-filters,
-  .customer-report-generator-fields,
   .customer-report-editor-filters,
   .unpaid-page-filters {
     grid-template-columns: minmax(0, 1fr);
