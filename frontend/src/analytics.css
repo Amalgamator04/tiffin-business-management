@@ -860,6 +860,34 @@
   }
 }
 
+@media (max-width: 700px) {
+  .analytics-card { min-height: 0; }
+  .analytics-card-subtitle { font-size: 0.875rem; line-height: 1.45; }
+  .dashboard-alert-card,
+  .report-summary-item { padding: 15px; }
+  .dashboard-alert-card span,
+  .report-summary-item small { font-size: 12px; }
+  .dashboard-alert-card strong { font-size: 22px; }
+  .unpaid-page-filters input,
+  .report-filters input,
+  .report-filters select,
+  .report-date-fields input,
+  .customer-summary-filters input,
+  .customer-summary-filters select,
+  .customer-report-generator-fields input,
+  .invoice-status-filter select,
+  .invoice-search-filter input { min-height: 44px; font-size: 16px; }
+  .report-preset-buttons .secondary,
+  .report-actions .secondary { min-height: 42px; font-size: 12px; }
+  .customer-option-list button { min-height: 44px; }
+  .daily-orders-pagination { align-items: flex-start; flex-direction: column; font-size: 12px; }
+  .daily-orders-pagination .secondary { min-width: 100px; justify-content: center; }
+  .bill-payment-dialog { max-height: calc(100dvh - 24px); overflow-y: auto; padding: 18px; }
+  .bill-payment-dialog form { grid-template-columns: minmax(0, 1fr); }
+  .bill-payment-wide { grid-column: auto; }
+  .bill-payment-footer { flex-wrap: wrap; }
+}
+
 :root {
   --color-primary: #B85C38;
   --color-secondary: #D98250;
