@@ -1,5 +1,6 @@
-import {useEffect,useRef,useState} from 'react'; import {NavLink,Route,Routes,useNavigate,useLocation} from 'react-router-dom'; import {LayoutDashboard,Users,ClipboardList,ReceiptIndianRupee,Wallet,FileBarChart,Settings,LogOut,Menu,Plus,Search,RefreshCw,CircleAlert,Pencil,Save,X} from 'lucide-react'; import {useQuery} from '@tanstack/react-query'; import {API_BASE_URL,api,getToken} from './api'; import {CustomerManagement,OrderManagement} from './ManagementPages'; import DashboardPage from './DashboardPage'; import ReportsPage from './ReportsPage'; import UnpaidBillsPage from './UnpaidBillsPage'; import InvoicePdfActions,{fetchInvoicePdf,savePdf} from './InvoicePdfActions'; import InvoiceSettingsForm from './InvoiceSettingsForm'; import BillPaymentAction from './BillPaymentAction';
+import {useEffect,useRef,useState} from 'react'; import {NavLink,Route,Routes,useNavigate,useLocation} from 'react-router-dom'; import {LayoutDashboard,Users,ClipboardList,ReceiptIndianRupee,Wallet,FileBarChart,Settings,LogOut,Menu,Plus,Search,RefreshCw,CircleAlert,Pencil,Save,X} from 'lucide-react'; import {useQuery} from '@tanstack/react-query'; import {API_BASE_URL,api,getToken} from './api'; import {CustomerManagement,OrderManagement} from './ManagementPages'; import DashboardPage from './DashboardPage'; import ReportsPage from './ReportsPage'; import UnpaidBillsPage from './UnpaidBillsPage'; import InvoicePdfActions from './InvoicePdfActions'; import InvoiceSettingsForm from './InvoiceSettingsForm'; import BillPaymentAction from './BillPaymentAction';
 import CustomerLink from './CustomerLink';
+import InvoicePreviewDialog from './InvoicePreviewDialog';
 type BillingOrderSummary={customer_id:string;customer_name:string;customer_code:string;order_count:number;billed_order_count:number;unbilled_order_count:number;billed_amount:string;unbilled_amount:string;source_paid_order_count:number;source_unpaid_order_count:number;unknown_source_payment_order_count:number;first_unbilled_date:string|null;last_unbilled_date:string|null};
 type BillingOrder={id:string;order_date:string;breakfast_amount:string;lunch_amount:string;extra_amount:string;remarks:string;billing_status:string;source_payment_status:string;entry_source:string;bill:{id:string;bill_number:string}|null};
 type BillingOrderEdit=Pick<BillingOrder,'id'|'order_date'|'breakfast_amount'|'lunch_amount'|'extra_amount'|'remarks'>;
@@ -8,7 +9,7 @@ type PaymentCustomerResponse=PaymentCustomer[]|{results:PaymentCustomer[]};
 type PaymentRecord={payment_number:string;customer:string;customer_name:string;payment_date:string;amount:string;payment_mode:string};
 type PaymentResponse=PaymentRecord[]|{results:PaymentRecord[]};
 const nav=[['Overview','/',LayoutDashboard],['Customers','/customers',Users],['Daily Orders','/orders',ClipboardList],['Billing','/billing',ReceiptIndianRupee],['Unpaid Bills','/unpaid-bills',CircleAlert],['Payments','/payments',Wallet],['Reports','/reports',FileBarChart],['Settings','/settings',Settings]] as const;
-function Shell(){const [open,setOpen]=useState(false);const navigate=useNavigate();return <div className="shell"><aside className={open?'sidebar open':'sidebar'}><div className="brand"><div className="brand-icon">T</div><div><b>TiffinDesk</b><small>BUSINESS MANAGER</small></div></div><div className="nav-label">WORKSPACE</div>{nav.map(([label,path,Icon])=><NavLink key={path} to={path} onClick={()=>setOpen(false)} className={({isActive})=>isActive?'nav-item active':'nav-item'}><Icon size={18}/>{label}</NavLink>)}<div className="sidebar-bottom"><div className="profile"><div className="avatar">O</div><div><b>Business Owner</b><small>Administrator</small></div></div><button className="logout" onClick={()=>{localStorage.clear();navigate('/login')}}><LogOut size={16}/> Sign out</button></div></aside><main className="main"><header className="topbar"><button className="icon-button mobile" onClick={()=>setOpen(!open)}><Menu/></button><div className="breadcrumb">Workspace <span>/</span> <b>Business overview</b></div><div className="top-actions"><span className="live-dot"/> All systems operational <div className="avatar">O</div></div></header><div className="content"><Routes><Route path="/" element={<Dashboard/>}/><Route path="/customers" element={<Customers/>}/><Route path="/customers/:customerId" element={<Customers/>}/><Route path="/orders" element={<Orders/>}/><Route path="/billing" element={<Billing/>}/><Route path="/unpaid-bills" element={<UnpaidBillsPage/>}/><Route path="/payments" element={<Payments/>}/><Route path="/reports" element={<Reports/>}/><Route path="/settings" element={<SettingsPage/>}/><Route path="/login" element={<Login/>}/></Routes></div></main></div>}
+function Shell(){const [open,setOpen]=useState(false);const navigate=useNavigate();return <div className="shell"><aside className={open?'sidebar open':'sidebar'}><div className="brand"><div className="brand-icon">T</div><div><b>TiffinDesk</b><small>BUSINESS MANAGER</small></div></div><div className="nav-label">WORKSPACE</div>{nav.map(([label,path,Icon])=><NavLink key={path} to={path} onClick={()=>setOpen(false)} className={({isActive})=>isActive?'nav-item active':'nav-item'}><Icon size={18}/>{label}</NavLink>)}<div className="sidebar-bottom"><div className="profile"><div className="avatar">O</div><div><b>Business Owner</b><small>Administrator</small></div></div><button className="logout" onClick={()=>{localStorage.clear();navigate('/login')}}><LogOut size={16}/> Sign out</button></div></aside><main className="main"><header className="topbar"><button className="icon-button mobile" onClick={()=>setOpen(!open)}><Menu/></button><div className="breadcrumb">Workspace <span>/</span> <b>Business overview</b></div><div className="top-actions"><span className="live-dot"/> All systems operational <div className="avatar">O</div></div></header><div className="content"><Routes><Route path="/" element={<Dashboard/>}/><Route path="/customers" element={<Customers/>}/><Route path="/customers/:customerId" element={<Customers/>}/><Route path="/orders" element={<Orders/>}/><Route path="/billing" element={<Billing/>}/><Route path="/unpaid-bills" element={<UnpaidBillsPage/>}/><Route path="/payments" element={<Payments/>}/><Route path="/reports" element={<Reports/>}/><Route path="/reports/customer/:customerId" element={<Reports/>}/><Route path="/settings" element={<SettingsPage/>}/><Route path="/login" element={<Login/>}/></Routes></div></main></div>}
 function Dashboard(){return <DashboardPage/>}
 function Customers(){return <CustomerManagement/>}
 function Orders(){return <OrderManagement/>}
@@ -31,7 +32,13 @@ function Billing(){
   const [selectedOrders,setSelectedOrders]=useState<string[]>([]);
   const [message,setMessage]=useState('');
   const [error,setError]=useState('');
-  const [isGenerating,setIsGenerating]=useState(false);
+  const [invoicePreviewSource,setInvoicePreviewSource]=useState<{
+    customerId:string;
+    orderIds:string[];
+    billingPeriodStart:string;
+    billingPeriodEnd:string;
+    billDate:string;
+  }|null>(null);
   const invoicePanelRef=useRef<HTMLElement|null>(null);
   const invoiceListRef=useRef<HTMLElement|null>(null);
   const {data:billingOrderData,refetch:refreshBillingOrders,isLoading:isBillingOrdersLoading,error:billingOrdersError}=useQuery({
@@ -151,7 +158,7 @@ function Billing(){
     }
   }
 
-  async function generateBill(){
+  function generateBill(){
     setError('');
     setMessage('');
     if(!customer){
@@ -166,45 +173,13 @@ function Billing(){
       setError('Period start must be on or before period end.');
       return;
     }
-    setIsGenerating(true);
-    try{
-      let bill:any;
-      try{
-        bill=await api<any>('/bills/finalize/',{
-          method:'POST',
-          body:JSON.stringify({
-            customer_id:customer,
-            order_ids:selectedOrderIds,
-            billing_period_start:startDate,
-            billing_period_end:endDate,
-            bill_date:billDate,
-          }),
-        });
-      }catch(err){
-        setError((err as Error).message);
-        return;
-      }
-      setSelectedOrders([]);
-      setMessage(`Invoice ${bill.bill_number} finalized for ${money(bill.grand_total)}.`);
-      try{
-        const pdf=await fetchInvoicePdf(bill.id,false);
-        savePdf(pdf,bill.bill_number);
-        setMessage(`Invoice ${bill.bill_number} finalized. Its PDF download has started.`);
-      }catch(err){
-        setError(`Invoice ${bill.bill_number} was finalized, but its PDF could not be generated or downloaded: ${(err as Error).message}`);
-      }
-      try{
-        const [ordersRefresh,billsRefresh,summaryRefresh,customersRefresh]=await Promise.all([refreshBillingOrders(),refreshBills(),refreshBillingSummary(),refreshUnbilledCustomerSummary()]);
-        if(ordersRefresh.isError||billsRefresh.isError||summaryRefresh.isError||customersRefresh.isError){
-          setError(`Invoice ${bill.bill_number} was generated, but one or more lists could not be refreshed.`);
-        }
-      }catch(err){
-        setError(`Invoice ${bill.bill_number} was generated, but the lists could not be refreshed: ${(err as Error).message}`);
-      }
-      window.setTimeout(()=>invoiceListRef.current?.scrollIntoView({behavior:'smooth',block:'start'}),0);
-    }finally{
-      setIsGenerating(false);
-    }
+    setInvoicePreviewSource({
+      customerId:customer,
+      orderIds:selectedOrderIds,
+      billingPeriodStart:startDate,
+      billingPeriodEnd:endDate,
+      billDate,
+    });
   }
 
   return <><PageTitle title="Billing" subtitle="Review unbilled orders and generate customer invoices."/>
@@ -329,7 +304,7 @@ function Billing(){
           }):<tr><td colSpan={10} className="empty">{customer?'No orders for this customer and period.':'Select a customer to review orders.'}</td></tr>}</tbody>
         </table>
       </div>
-      <div className="form-footer billing-footer"><strong>{selectedOrderIds.length} unbilled selected · {money(selectedTotal)}</strong><button className="primary" type="button" disabled={isGenerating||Boolean(editingOrder)||!customer||!selectedOrderIds.length||isBillingOrdersLoading} onClick={generateBill}>{isGenerating?'Generating…':'Generate invoice'}</button></div>
+      <div className="form-footer billing-footer"><strong>{selectedOrderIds.length} unbilled selected · {money(selectedTotal)}</strong><button className="primary" type="button" disabled={Boolean(editingOrder)||!customer||!selectedOrderIds.length||isBillingOrdersLoading} onClick={generateBill}>Preview invoice</button></div>
     </section>
     <section className="panel" ref={invoiceListRef}><div className="panel-head"><div><h2>Invoices</h2><p>Choose a payment status to view finalized paid, partially paid, or unpaid invoices.</p></div><button className="secondary" onClick={()=>refreshBills()}><RefreshCw size={15}/> Refresh</button></div>
       <div className="invoice-list-filters">
@@ -338,6 +313,21 @@ function Billing(){
       </div>
       <Table headers={['Invoice','Customer','Bill date','Billing period','Amount','Invoice status','Payment status','Actions']} rows={bills.map((bill:any)=>[bill.bill_number,<CustomerLink customerId={bill.customer}>{bill.customer_name||bill.customer}</CustomerLink>,bill.bill_date,`${bill.billing_period_start} to ${bill.billing_period_end}`,money(bill.grand_total),bill.status,bill.payment_status,<div className="bill-table-actions" key={bill.id}><InvoicePdfActions billId={bill.id} billNumber={bill.bill_number}/>{bill.payment_status!=='PAID'&&<BillPaymentAction billId={bill.id} billNumber={bill.bill_number} balanceDue={bill.balance_due} onRecorded={()=>{void refreshBills()}}/>}</div>])} empty="No invoices match this payment status."/>
     </section>
+    {invoicePreviewSource&&<InvoicePreviewDialog
+      customerId={invoicePreviewSource.customerId}
+      orderIds={invoicePreviewSource.orderIds}
+      billingPeriodStart={invoicePreviewSource.billingPeriodStart}
+      billingPeriodEnd={invoicePreviewSource.billingPeriodEnd}
+      billDate={invoicePreviewSource.billDate}
+      finalizeMode="selected"
+      onFinalized={()=>{
+        setSelectedOrders([]);
+        setMessage('Invoice finalized and its PDF download has started.');
+        void Promise.all([refreshBillingOrders(),refreshBills(),refreshBillingSummary(),refreshUnbilledCustomerSummary()]);
+        window.setTimeout(()=>invoiceListRef.current?.scrollIntoView({behavior:'smooth',block:'start'}),0);
+      }}
+      onClose={()=>setInvoicePreviewSource(null)}
+    />}
   </>;
 }
 function Payments(){

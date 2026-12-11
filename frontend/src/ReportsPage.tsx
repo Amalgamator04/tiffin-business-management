@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useParams } from 'react-router-dom';
 import { API_BASE_URL, api, getToken } from './api';
 import CustomerLink from './CustomerLink';
 
@@ -26,6 +27,20 @@ type ReportData = {
 };
 type Customer = { id: string; name: string; customer_code: string; display_name: string };
 type CustomerResponse = Customer[] | { results: Customer[] };
+type CustomerOrder = {
+  id: string;
+  order_number: string;
+  order_date: string;
+  breakfast_amount: string;
+  lunch_amount: string;
+  extra_amount: string;
+  remarks: string;
+  billing_status: string;
+  source_payment_status: string;
+  entry_source: string;
+};
+type CustomerOrderResponse = CustomerOrder[] | { results: CustomerOrder[] };
+type CustomerOrderEdit = Pick<CustomerOrder, 'id' | 'order_date' | 'breakfast_amount' | 'lunch_amount' | 'extra_amount' | 'remarks'>;
 
 const reportOptions: Array<{ value: ReportType; label: string }> = [
   { value: 'daily', label: 'Daily Business Report' },
@@ -75,6 +90,7 @@ function moneyOrText(value: string | number): string {
 }
 
 export default function ReportsPage() {
+  const { customerId } = useParams();
   const today = localDate(new Date());
   const [reportType, setReportType] = useState<ReportType>('daily');
   const [fromDate, setFromDate] = useState(today);
@@ -85,6 +101,12 @@ export default function ReportsPage() {
   const [paymentStatus, setPaymentStatus] = useState('ALL');
   const [downloadError, setDownloadError] = useState('');
   const [downloading, setDownloading] = useState(false);
+  const [previewBillingStatus, setPreviewBillingStatus] = useState('ALL');
+  const [previewPaymentStatus, setPreviewPaymentStatus] = useState('ALL');
+  const [previewFromDate, setPreviewFromDate] = useState('');
+  const [previewToDate, setPreviewToDate] = useState('');
+  const [editingPreviewOrder, setEditingPreviewOrder] = useState<CustomerOrderEdit | null>(null);
+  const [previewError, setPreviewError] = useState('');
 
   const customers = useQuery({
     queryKey: ['report-customer-list'],
@@ -104,6 +126,14 @@ export default function ReportsPage() {
     const byNameAndCode = new Map(customerRows.map((item) => [`${item.name}::${item.customer_code}`, item]));
     return { byId, byNameAndCode };
   }, [customerRows]);
+  useEffect(() => {
+    if (!customerId) return;
+    const routeCustomer = customerLookup.byId.get(customerId);
+    if (!routeCustomer) return;
+    setCustomer(customerId);
+    setCustomerSearch(`${routeCustomer.display_name || routeCustomer.name} · ${routeCustomer.customer_code}`);
+    setReportType('statement');
+  }, [customerId, customerLookup]);
   const parameters = useMemo(() => {
     const query = new URLSearchParams({ report_type: reportType, from_date: fromDate, to_date: toDate });
     if (customer) query.set('customer', customer);
@@ -117,6 +147,43 @@ export default function ReportsPage() {
   });
   const dateRangeValid = !fromDate || !toDate || fromDate <= toDate;
   const canGenerate = dateRangeValid && (reportType !== 'statement' || Boolean(customer));
+  const previewDateRangeValid = !previewFromDate || !previewToDate || previewFromDate <= previewToDate;
+  const previewOrders = useQuery({
+    queryKey: ['customer-report-orders', customerId, previewBillingStatus, previewPaymentStatus, previewFromDate, previewToDate],
+    enabled: Boolean(customerId) && previewDateRangeValid,
+    queryFn: () => {
+      const query = new URLSearchParams({ customer: customerId || '', ordering: '-order_date', page_size: '1000' });
+      if (previewBillingStatus !== 'ALL') query.set('billing_status', previewBillingStatus);
+      if (previewPaymentStatus !== 'ALL') query.set('source_payment_status', previewPaymentStatus);
+      if (previewFromDate) query.set('from_date', previewFromDate);
+      if (previewToDate) query.set('to_date', previewToDate);
+      return api<CustomerOrderResponse>(`/orders/?${query.toString()}`);
+    },
+  });
+  const previewOrderRows = previewOrders.data
+    ? (Array.isArray(previewOrders.data) ? previewOrders.data : previewOrders.data.results)
+    : [];
+
+  async function savePreviewOrder() {
+    if (!editingPreviewOrder) return;
+    setPreviewError('');
+    try {
+      await api(`/orders/${editingPreviewOrder.id}/`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          order_date: editingPreviewOrder.order_date,
+          breakfast_amount: editingPreviewOrder.breakfast_amount,
+          lunch_amount: editingPreviewOrder.lunch_amount,
+          extra_amount: editingPreviewOrder.extra_amount,
+          remarks: editingPreviewOrder.remarks,
+        }),
+      });
+      await previewOrders.refetch();
+      setEditingPreviewOrder(null);
+    } catch (error) {
+      setPreviewError((error as Error).message);
+    }
+  }
 
   function findCustomer(row: Record<string, string | number | null> & { customer_id?: string }): Customer | undefined {
     if (row.customer_id) {
@@ -330,6 +397,78 @@ export default function ReportsPage() {
           ))}
           {report.data.summary.note && <div className="panel report-note">{String(report.data.summary.note)}</div>}
         </div>
+      )}
+      {customerId && (
+        <section className="panel customer-report-editor">
+          <div className="panel-head">
+            <div>
+              <h2>{customerLookup.byId.get(customerId)?.display_name || customerLookup.byId.get(customerId)?.name || 'Customer'} order editor</h2>
+              <p>Filter and edit this customer’s order details from the customer-specific report route.</p>
+            </div>
+          </div>
+          <div className="customer-report-editor-filters">
+            <label>Billing status
+              <select value={previewBillingStatus} onChange={(event) => setPreviewBillingStatus(event.target.value)}>
+                <option value="ALL">All</option>
+                <option value="BILLED">Billed</option>
+                <option value="NOT_BILLED">Unbilled</option>
+              </select>
+            </label>
+            <label>Payment status
+              <select value={previewPaymentStatus} onChange={(event) => setPreviewPaymentStatus(event.target.value)}>
+                <option value="ALL">All</option>
+                <option value="PAID">Paid</option>
+                <option value="UNPAID">Unpaid</option>
+                <option value="UNKNOWN">Unknown</option>
+              </select>
+            </label>
+            <label>From date<input type="date" value={previewFromDate} onChange={(event) => setPreviewFromDate(event.target.value)} /></label>
+            <label>To date<input type="date" value={previewToDate} onChange={(event) => setPreviewToDate(event.target.value)} /></label>
+          </div>
+          {!previewDateRangeValid && <div className="alert" role="alert">The start date must be on or before the end date.</div>}
+          {previewError && <div className="alert" role="alert">{previewError}</div>}
+          {previewOrders.error && <div className="alert" role="alert">{(previewOrders.error as Error).message}</div>}
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Order number</th><th>Date</th><th>Breakfast</th><th>Lunch</th><th>Extra</th><th>Remarks</th><th>Total</th><th>Billing</th><th>Payment</th><th>Source</th><th>Actions</th></tr></thead>
+              <tbody>
+                {previewOrders.isLoading ? <tr><td colSpan={11} className="empty">Loading customer orders…</td></tr>
+                  : previewOrderRows.length ? previewOrderRows.map((order) => {
+                    const isEditing = editingPreviewOrder?.id === order.id;
+                    const total = Number(isEditing ? editingPreviewOrder.breakfast_amount : order.breakfast_amount)
+                      + Number(isEditing ? editingPreviewOrder.lunch_amount : order.lunch_amount)
+                      + Number(isEditing ? editingPreviewOrder.extra_amount : order.extra_amount);
+                    return (
+                      <tr key={order.id}>
+                        <td>{order.order_number}</td>
+                        <td>{isEditing ? <input aria-label="Order date" type="date" value={editingPreviewOrder.order_date} onChange={(event) => setEditingPreviewOrder({ ...editingPreviewOrder, order_date: event.target.value })} /> : order.order_date}</td>
+                        <td>{isEditing ? <input aria-label="Breakfast amount" type="number" min="0" step="0.01" value={editingPreviewOrder.breakfast_amount} onChange={(event) => setEditingPreviewOrder({ ...editingPreviewOrder, breakfast_amount: event.target.value })} /> : moneyOrText(order.breakfast_amount)}</td>
+                        <td>{isEditing ? <input aria-label="Lunch amount" type="number" min="0" step="0.01" value={editingPreviewOrder.lunch_amount} onChange={(event) => setEditingPreviewOrder({ ...editingPreviewOrder, lunch_amount: event.target.value })} /> : moneyOrText(order.lunch_amount)}</td>
+                        <td>{isEditing ? <input aria-label="Extra amount" type="number" min="0" step="0.01" value={editingPreviewOrder.extra_amount} onChange={(event) => setEditingPreviewOrder({ ...editingPreviewOrder, extra_amount: event.target.value })} /> : moneyOrText(order.extra_amount)}</td>
+                        <td>{isEditing ? <input aria-label="Remarks" value={editingPreviewOrder.remarks} onChange={(event) => setEditingPreviewOrder({ ...editingPreviewOrder, remarks: event.target.value })} /> : order.remarks || '—'}</td>
+                        <td>{moneyOrText(total)}</td>
+                        <td><span className={`pill ${order.billing_status === 'BILLED' ? 'green-pill' : 'amber-pill'}`}>{order.billing_status === 'NOT_BILLED' ? 'UNBILLED' : order.billing_status}</span></td>
+                        <td><span className={`pill ${order.source_payment_status === 'PAID' ? 'green-pill' : order.source_payment_status === 'UNPAID' ? 'amber-pill' : ''}`}>{order.source_payment_status}</span></td>
+                        <td>{order.entry_source}</td>
+                        <td>{isEditing
+                          ? <><button type="button" className="table-action" onClick={() => void savePreviewOrder()}>Save</button><button type="button" className="table-action" onClick={() => setEditingPreviewOrder(null)}>Cancel</button></>
+                          : order.billing_status === 'BILLED'
+                            ? <span className="muted">Locked</span>
+                            : <button type="button" className="table-action" onClick={() => setEditingPreviewOrder({
+                              id: order.id,
+                              order_date: order.order_date,
+                              breakfast_amount: order.breakfast_amount,
+                              lunch_amount: order.lunch_amount,
+                              extra_amount: order.extra_amount,
+                              remarks: order.remarks,
+                            })}>Edit</button>}</td>
+                      </tr>
+                    );
+                  }) : <tr><td colSpan={11} className="empty">No orders match these filters.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
     </>
   );

@@ -124,6 +124,85 @@ class FinalizeBillSerializer(serializers.Serializer):
             user=self.context['request'].user,
         )
 
+class PreviewBillItemSerializer(serializers.Serializer):
+    order_id=serializers.UUIDField()
+    description=serializers.CharField(required=False,allow_blank=True)
+    breakfast_amount=serializers.DecimalField(max_digits=12,decimal_places=2,min_value=Decimal('0'))
+    lunch_amount=serializers.DecimalField(max_digits=12,decimal_places=2,min_value=Decimal('0'))
+    extra_amount=serializers.DecimalField(max_digits=12,decimal_places=2,min_value=Decimal('0'))
+
+class PreviewBillSerializer(serializers.Serializer):
+    customer_id=serializers.UUIDField()
+    order_ids=serializers.ListField(child=serializers.UUIDField(),allow_empty=False)
+    billing_period_start=serializers.DateField()
+    billing_period_end=serializers.DateField()
+    bill_date=serializers.DateField(required=False)
+    customer_name=serializers.CharField(required=False,allow_blank=True)
+    customer_code=serializers.CharField(required=False,allow_blank=True)
+    customer_phone=serializers.CharField(required=False,allow_blank=True)
+    customer_address=serializers.CharField(required=False,allow_blank=True)
+    items=PreviewBillItemSerializer(many=True,required=False)
+
+    def validate(self,data):
+        if data['billing_period_end']<data['billing_period_start']:
+            raise serializers.ValidationError('End date must be on or after start date.')
+        item_ids=[str(item['order_id']) for item in data.get('items',[])]
+        if len(item_ids)!=len(set(item_ids)):
+            raise serializers.ValidationError({'items':'Each order may appear only once.'})
+        return data
+
+    def create(self,validated_data):
+        from django.utils import timezone
+        from .models import Customer, Order
+        from .services import build_preview_bill_pdf
+        customer=Customer.objects.get(pk=validated_data['customer_id'])
+        order_ids=list(dict.fromkeys(str(x) for x in validated_data['order_ids']))
+        orders=list(Order.objects.filter(
+            pk__in=order_ids,
+            customer=customer,
+            status=Order.Status.ACTIVE,
+            billing_status=Order.BillingStatus.NOT_BILLED,
+        ).order_by('order_date','created_at'))
+        if len(orders)!=len(order_ids):
+            raise serializers.ValidationError({'order_ids':'One or more orders are missing, inactive, billed, or belong to another customer.'})
+        if any(order.order_date<validated_data['billing_period_start'] or order.order_date>validated_data['billing_period_end'] for order in orders):
+            raise serializers.ValidationError({'order_ids':'Every selected order must be inside the billing period.'})
+        customer_overrides={
+            'name':validated_data.get('customer_name',customer.name),
+            'customer_code':validated_data.get('customer_code',customer.customer_code),
+            'phone_number':validated_data.get('customer_phone',customer.phone_number),
+            'address':validated_data.get('customer_address',customer.address),
+        }
+        return build_preview_bill_pdf(
+            customer=customer,
+            orders=orders,
+            start_date=validated_data['billing_period_start'],
+            end_date=validated_data['billing_period_end'],
+            bill_date=validated_data.get('bill_date',timezone.localdate()),
+            customer_overrides=customer_overrides,
+            item_overrides=validated_data.get('items'),
+        )
+
+class PreviewExistingBillSerializer(serializers.Serializer):
+    bill_date=serializers.DateField(required=False)
+    billing_period_start=serializers.DateField(required=False)
+    billing_period_end=serializers.DateField(required=False)
+    customer_name=serializers.CharField(required=False,allow_blank=True)
+    customer_code=serializers.CharField(required=False,allow_blank=True)
+    customer_phone=serializers.CharField(required=False,allow_blank=True)
+    customer_address=serializers.CharField(required=False,allow_blank=True)
+    items=PreviewBillItemSerializer(many=True,required=False)
+
+    def validate(self,data):
+        start=data.get('billing_period_start')
+        end=data.get('billing_period_end')
+        if start and end and end<start:
+            raise serializers.ValidationError('End date must be on or after start date.')
+        item_ids=[str(item['order_id']) for item in data.get('items',[])]
+        if len(item_ids)!=len(set(item_ids)):
+            raise serializers.ValidationError({'items':'Each order may appear only once.'})
+        return data
+
 class PaymentAllocationSerializer(serializers.ModelSerializer):
     class Meta: model=PaymentAllocation; fields='__all__'; read_only_fields=('id','created_at','created_by')
 class PaymentSerializer(serializers.ModelSerializer):

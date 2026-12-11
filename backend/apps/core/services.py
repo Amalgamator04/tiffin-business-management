@@ -1,4 +1,5 @@
 from decimal import Decimal
+from types import SimpleNamespace
 from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
@@ -124,3 +125,121 @@ def build_bill_pdf(bill):
     bill.pdf_file.save(f'{bill.bill_number}.pdf',ContentFile(payload),save=False)
     bill.pdf_checksum=checksum; bill.save(update_fields=['pdf_file','pdf_checksum','updated_at'])
     return bill
+
+def build_preview_bill_pdf(*, customer, orders, start_date, end_date, bill_date, customer_overrides=None, item_overrides=None):
+    from .invoice_pdf import render_bill_pdf
+    from .models import InvoiceSettings
+
+    overrides={str(item['order_id']):item for item in (item_overrides or [])}
+    items=[]
+    for order in orders:
+        override=overrides.get(str(order.pk),{})
+        breakfast=Decimal(str(override.get('breakfast_amount',order.breakfast_amount)))
+        lunch=Decimal(str(override.get('lunch_amount',order.lunch_amount)))
+        extra=Decimal(str(override.get('extra_amount',order.extra_amount)))
+        if any(amount<0 for amount in (breakfast,lunch,extra)):
+            raise ValidationError({'items':'Amounts cannot be negative.'})
+        line_total=breakfast+lunch+extra
+        items.append(SimpleNamespace(
+            id=str(order.pk),
+            order_date_snapshot=order.order_date,
+            description_snapshot=override.get('description',order.remarks),
+            breakfast_amount_snapshot=breakfast,
+            lunch_amount_snapshot=lunch,
+            extra_amount_snapshot=extra,
+            line_total=line_total,
+        ))
+    grand_total=sum((item.line_total for item in items),Decimal('0.00'))
+    if grand_total<=0:
+        raise ValidationError({'items':'The preview invoice must have a positive total.'})
+
+    customer_overrides=customer_overrides or {}
+    preview_customer=SimpleNamespace(
+        pk=customer.pk,
+        name=customer_overrides.get('name',customer.name),
+        customer_code=customer_overrides.get('customer_code',customer.customer_code),
+        phone_number=customer_overrides.get('phone_number',customer.phone_number),
+        address=customer_overrides.get('address',customer.address),
+    )
+    preview_bill=SimpleNamespace(
+        bill_number='PREVIEW',
+        bill_date=bill_date,
+        billing_period_start=start_date,
+        billing_period_end=end_date,
+        status='PREVIEW',
+        grand_total=grand_total,
+        customer=preview_customer,
+    )
+    financial_summary={
+        'paid_amount':Decimal('0.00'),
+        'balance_due':grand_total,
+        'previous_outstanding':Decimal('0.00'),
+        'total_customer_dues':grand_total,
+        'payment_status':'UNPAID',
+    }
+    return render_bill_pdf(
+        preview_bill,
+        InvoiceSettings.objects.filter(pk=1).first(),
+        financial_summary,
+        items_override=items,
+        customer_override=preview_customer,
+    )
+
+def build_existing_bill_preview_pdf(*, bill, customer_overrides=None, item_overrides=None, bill_date=None, start_date=None, end_date=None):
+    from .invoice_pdf import render_bill_pdf
+    from .models import InvoiceSettings
+
+    overrides={str(item['order_id']):item for item in (item_overrides or [])}
+    items=[]
+    for source_item in bill.items.select_related('order').all().order_by('order_date_snapshot','id'):
+        override=overrides.get(str(source_item.order_id),{})
+        breakfast=Decimal(str(override.get('breakfast_amount',source_item.breakfast_amount_snapshot)))
+        lunch=Decimal(str(override.get('lunch_amount',source_item.lunch_amount_snapshot)))
+        extra=Decimal(str(override.get('extra_amount',source_item.extra_amount_snapshot)))
+        if any(amount<0 for amount in (breakfast,lunch,extra)):
+            raise ValidationError({'items':'Amounts cannot be negative.'})
+        line_total=breakfast+lunch+extra
+        items.append(SimpleNamespace(
+            id=str(source_item.pk),
+            order_date_snapshot=source_item.order_date_snapshot,
+            description_snapshot=override.get('description',source_item.description_snapshot),
+            breakfast_amount_snapshot=breakfast,
+            lunch_amount_snapshot=lunch,
+            extra_amount_snapshot=extra,
+            line_total=line_total,
+        ))
+    grand_total=sum((item.line_total for item in items),Decimal('0.00'))
+    if grand_total<=0:
+        raise ValidationError({'items':'The preview invoice must have a positive total.'})
+
+    customer_overrides=customer_overrides or {}
+    preview_customer=SimpleNamespace(
+        pk=bill.customer.pk,
+        name=customer_overrides.get('name',bill.customer.name),
+        customer_code=customer_overrides.get('customer_code',bill.customer.customer_code),
+        phone_number=customer_overrides.get('phone_number',bill.customer.phone_number),
+        address=customer_overrides.get('address',bill.customer.address),
+    )
+    preview_bill=SimpleNamespace(
+        bill_number=bill.bill_number,
+        bill_date=bill_date or bill.bill_date,
+        billing_period_start=start_date or bill.billing_period_start,
+        billing_period_end=end_date or bill.billing_period_end,
+        status='PREVIEW',
+        grand_total=grand_total,
+        customer=preview_customer,
+    )
+    financial_summary={
+        'paid_amount':Decimal('0.00'),
+        'balance_due':grand_total,
+        'previous_outstanding':Decimal('0.00'),
+        'total_customer_dues':grand_total,
+        'payment_status':'UNPAID',
+    }
+    return render_bill_pdf(
+        preview_bill,
+        InvoiceSettings.objects.filter(pk=1).first(),
+        financial_summary,
+        items_override=items,
+        customer_override=preview_customer,
+    )

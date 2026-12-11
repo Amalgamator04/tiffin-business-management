@@ -133,7 +133,7 @@ def _money_paragraph(value, style):
     return Paragraph(escape(format_inr(value)), style)
 
 
-def render_bill_pdf(bill, business_settings, financial_summary):
+def render_bill_pdf(bill, business_settings, financial_summary, items_override=None, customer_override=None):
     regular_font, bold_font = _font_names()
     body = ParagraphStyle(
         'InvoiceBody',
@@ -183,7 +183,7 @@ def render_bill_pdf(bill, business_settings, financial_summary):
         alignment=TA_RIGHT,
     )
 
-    customer = bill.customer
+    customer = customer_override or bill.customer
     details_left = [
         f'<b>{escape(customer.name)}</b>',
         f'Customer code: {escape(customer.customer_code)}',
@@ -218,12 +218,15 @@ def render_bill_pdf(bill, business_settings, financial_summary):
         ('BOTTOMPADDING', (0, 0), (-1, -1), 11),
     ]))
 
-    items = list(bill.items.order_by('order_date_snapshot', 'id'))
+    items = list(items_override) if items_override is not None else list(
+        bill.items.order_by('order_date_snapshot', 'id')
+    )
     breakfast_total = sum((item.breakfast_amount_snapshot for item in items), Decimal('0.00'))
     lunch_total = sum((item.lunch_amount_snapshot for item in items), Decimal('0.00'))
     extra_total = sum((item.extra_amount_snapshot for item in items), Decimal('0.00'))
     order_rows = [[
         _paragraph('Date', table_header),
+        _paragraph('Description', table_header),
         _paragraph('Breakfast', table_header),
         _paragraph('Lunch', table_header),
         _paragraph('Extra', table_header),
@@ -232,6 +235,7 @@ def render_bill_pdf(bill, business_settings, financial_summary):
     for item in items:
         order_rows.append([
             _paragraph(item.order_date_snapshot.strftime('%d %b %Y'), table_cell),
+            _paragraph(escape(item.description_snapshot or '—'), table_cell),
             _paragraph('—' if not item.breakfast_amount_snapshot else format_inr(item.breakfast_amount_snapshot), table_money),
             _paragraph('—' if not item.lunch_amount_snapshot else format_inr(item.lunch_amount_snapshot), table_money),
             _paragraph('—' if not item.extra_amount_snapshot else format_inr(item.extra_amount_snapshot), table_money),
@@ -239,7 +243,7 @@ def render_bill_pdf(bill, business_settings, financial_summary):
         ])
     order_table = LongTable(
         order_rows,
-        colWidths=[105, 94, 94, 94, 124],
+        colWidths=[90, 115, 88, 88, 88, 142],
         repeatRows=1,
         splitByRow=1,
         hAlign='LEFT',

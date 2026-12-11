@@ -335,6 +335,41 @@
   text-decoration: underline;
 }
 
+.customer-report-editor-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.customer-report-editor-filters label {
+  display: grid;
+  gap: 7px;
+  color: var(--color-muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.customer-report-editor-filters input,
+.customer-report-editor-filters select,
+.customer-report-editor td input {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 9px 10px;
+  color: var(--color-text);
+  background: var(--color-card);
+  font: inherit;
+}
+
+.customer-report-editor td input {
+  width: 120px;
+}
+
+.customer-report-editor td input[aria-label='Remarks'] {
+  width: 180px;
+}
+
 .report-note {
   color: #687584;
   font-size: 12px;
@@ -570,6 +605,74 @@
   background: #f1f5f9;
 }
 
+.invoice-preview-error {
+  margin: 12px 18px 0;
+}
+
+.invoice-preview-body {
+  display: grid;
+  grid-template-columns: minmax(300px, 42%) minmax(0, 1fr);
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.invoice-preview-editor {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  overflow: auto;
+  padding: 18px;
+  border-right: 1px solid #e2e8f0;
+}
+
+.invoice-preview-editor label {
+  display: grid;
+  gap: 6px;
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.invoice-preview-editor input,
+.invoice-preview-editor textarea {
+  min-width: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 9px 10px;
+  color: #334155;
+  background: #fff;
+  font: inherit;
+}
+
+.invoice-preview-dates,
+.invoice-preview-item > div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.invoice-preview-item {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.invoice-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.invoice-preview-pdf {
+  min-width: 0;
+  min-height: 0;
+  background: #f1f5f9;
+}
+
 @media (max-width: 1050px) {
   .owner-kpi-grid,
   .report-summary-grid {
@@ -583,6 +686,7 @@
   .dashboard-alert-grid,
   .report-summary-grid,
   .report-filters,
+  .customer-report-editor-filters,
   .unpaid-page-filters {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -593,6 +697,16 @@
 
   .invoice-settings-form {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .invoice-preview-body {
+    grid-template-columns: 1fr;
+  }
+
+  .invoice-preview-editor {
+    max-height: 48vh;
+    border-right: 0;
+    border-bottom: 1px solid #e2e8f0;
   }
 
   .invoice-settings-wide,

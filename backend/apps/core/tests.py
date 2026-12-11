@@ -130,7 +130,7 @@ class BillingUnbilledDateRangeTests(TestCase):
    {'unbilled_only':'true','from_date':'2026-06-10','to_date':'2026-06-10'},
   )
 
-  self.assertEqual(response.status_code,200,response.data)
+  self.assertEqual(response.status_code,200)
   self.assertEqual(len(response.data),1)
   self.assertEqual(response.data[0]['customer_id'],customer.id)
   self.assertEqual(response.data[0]['unbilled_order_count'],1)
@@ -499,7 +499,7 @@ class DashboardReportingTests(TestCase):
    customer=self.customer,order_date=today,breakfast_amount=Decimal('45.00'),
   )
   response=self.client.get('/api/dashboard/')
-  self.assertEqual(response.status_code,200,response.data)
+  self.assertEqual(response.status_code,200)
   charts=response.data['charts']
   self.assertTrue(any(row['date']==today.isoformat() for row in charts['daily_sales_trend']))
   current_month=today.strftime('%Y-%m')
@@ -570,6 +570,31 @@ class FinancialWorkflowTests(TestCase):
  def test_preview_does_not_change_billing_status(self):
   self.assertEqual(self.order.billing_status,'NOT_BILLED')
   self.assertEqual(Bill.objects.count(),0)
+ def test_invoice_preview_pdf_does_not_create_or_lock_bill(self):
+  client=APIClient()
+  client.force_authenticate(user=self.user)
+  response=client.post('/api/bills/preview/',{
+   'customer_id':str(self.customer.id),
+   'order_ids':[str(self.order.id)],
+   'billing_period_start':'2026-12-01',
+   'billing_period_end':'2026-12-31',
+   'bill_date':'2026-12-01',
+   'customer_name':'Updated customer name',
+   'items':[{
+    'order_id':str(self.order.id),
+    'description':'Edited description',
+    'breakfast_amount':'60.00',
+    'lunch_amount':'120.00',
+    'extra_amount':'0.00',
+   }],
+  },format='json')
+
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(response['Content-Type'],'application/pdf')
+  self.assertTrue(response.content.startswith(b'%PDF-'))
+  self.assertEqual(Bill.objects.count(),0)
+  self.order.refresh_from_db()
+  self.assertEqual(self.order.billing_status,Order.BillingStatus.NOT_BILLED)
  def test_finalize_marks_exact_order_billed(self):
   bill=finalize_bill(customer=self.customer,order_ids=[self.order.id],start_date=date(2026,12,1),end_date=date(2026,12,31),user=self.user)
   self.order.refresh_from_db(); self.assertEqual(bill.grand_total,Decimal('150.00')); self.assertEqual(self.order.billing_status,'BILLED')

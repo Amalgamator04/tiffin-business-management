@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from './api';
 import InvoicePdfActions from './InvoicePdfActions';
+import CustomerLink from './CustomerLink';
 
 type CustomerRecord = {
   id: string;
@@ -300,7 +301,7 @@ export function CustomerManagement() {
               <tbody>
                 {filteredRows.length ? filteredRows.map((customer) => (
                   <tr key={customer.id}>
-                    <td><Link className="customer-link" to={`/customers/${customer.id}`}><b>{customer.display_name || customer.name}</b></Link>{customer.distinguishing_label && <small className="muted"> · {customer.distinguishing_label}</small>}</td>
+                    <td><CustomerLink customerId={customer.id}><b>{customer.display_name || customer.name}</b></CustomerLink>{customer.distinguishing_label && <small className="muted"> · {customer.distinguishing_label}</small>}</td>
                     <td>{customer.customer_code}</td>
                     <td>{customer.phone_number || '—'}</td>
                     <td><span className={`pill ${customer.is_active ? 'green-pill' : 'amber-pill'}`}>{customer.is_active ? 'Active' : 'Inactive'}</span></td>
@@ -606,7 +607,7 @@ export function OrderManagement() {
                   const source = order.entry_source === 'IMPORT' ? 'Excel' : order.entry_source === 'MANUAL' ? 'Manual' : order.entry_source;
                   return (
                     <tr key={order.id}>
-                      <td><Link className="customer-link" to={`/customers/${order.customer}`}>{order.customer_name}</Link></td>
+                      <td><CustomerLink customerId={order.customer}>{order.customer_name}</CustomerLink></td>
                       <td>{order.order_date}</td>
                       <td>{money(order.breakfast_amount)}</td>
                       <td>{money(order.lunch_amount)}</td>

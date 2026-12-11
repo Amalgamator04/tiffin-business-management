@@ -25,7 +25,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from .models import Customer, Order, Bill, Payment, DailyReconciliation, AuditLog, InvoiceSettings, PaymentAllocation, ImportBatch
 from .serializers import (CustomerSerializer, OrderSerializer, OrderInvoiceSerializer, BillSerializer, PaymentSerializer,
-    FinalizeBillSerializer, AllocateSerializer, ReconciliationSerializer, PaymentAllocationSerializer, InvoiceSettingsSerializer,
+    FinalizeBillSerializer, PreviewBillSerializer, PreviewExistingBillSerializer, AllocateSerializer, ReconciliationSerializer, PaymentAllocationSerializer, InvoiceSettingsSerializer,
     RegisterSerializer, BillPaymentSerializer)
 from .services import allocate_payment, build_bill_pdf, create_imported_billed_order_invoice
 from .reporting import build_dashboard_data, build_report_data, export_report
@@ -319,6 +319,37 @@ class BillViewSet(viewsets.ReadOnlyModelViewSet):
         serializer.is_valid(raise_exception=True)
         bill=serializer.save()
         return Response(BillSerializer(bill).data,status=201)
+    @action(detail=False,methods=['post'],url_path='preview')
+    def preview(self,request):
+        serializer=PreviewBillSerializer(data=request.data,context={'request':request})
+        serializer.is_valid(raise_exception=True)
+        payload=serializer.save()
+        response=HttpResponse(payload,content_type='application/pdf')
+        response['Content-Disposition']='inline; filename="invoice-preview.pdf"'
+        return response
+    @action(detail=True,methods=['post'],url_path='preview')
+    def preview_existing(self,request,pk=None):
+        bill=self.get_object()
+        serializer=PreviewExistingBillSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data=serializer.validated_data
+        from .services import build_existing_bill_preview_pdf
+        payload=build_existing_bill_preview_pdf(
+            bill=bill,
+            customer_overrides={
+                'name':data.get('customer_name',bill.customer.name),
+                'customer_code':data.get('customer_code',bill.customer.customer_code),
+                'phone_number':data.get('customer_phone',bill.customer.phone_number),
+                'address':data.get('customer_address',bill.customer.address),
+            },
+            item_overrides=data.get('items'),
+            bill_date=data.get('bill_date'),
+            start_date=data.get('billing_period_start'),
+            end_date=data.get('billing_period_end'),
+        )
+        response=HttpResponse(payload,content_type='application/pdf')
+        response['Content-Disposition']=f'inline; filename="{bill.bill_number}-preview.pdf"'
+        return response
     @action(detail=True,methods=['post'],url_path='record-payment')
     def record_payment(self,request,pk=None):
         serializer=BillPaymentSerializer(data=request.data)

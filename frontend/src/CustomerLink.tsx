@@ -9,7 +9,7 @@ type CustomerLinkProps = {
 
 export default function CustomerLink({ customerId, children, className = 'customer-link' }: CustomerLinkProps) {
   return (
-    <Link className={className} to={`/customers/${encodeURIComponent(customerId)}`}>
+    <Link className={className} to={`/reports/customer/${encodeURIComponent(customerId)}`}>
       {children}
     </Link>
   );

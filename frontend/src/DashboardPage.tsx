@@ -117,7 +117,7 @@ export default function DashboardPage() {
         fill="#596574"
         fontSize={10}
         style={{ cursor: item ? 'pointer' : 'default' }}
-        onClick={() => item && navigate(`/customers/${item.customer_id}`)}
+        onClick={() => item && navigate(`/reports/customer/${item.customer_id}`)}
       >
         {props.payload?.value}
       </text>

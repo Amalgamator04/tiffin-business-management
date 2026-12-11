@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { API_BASE_URL, api, getToken } from './api';
+import InvoicePreviewDialog from './InvoicePreviewDialog';
 
 type Props = {
   billId?: string;
@@ -53,6 +54,7 @@ export default function InvoicePdfActions({
 }: Props) {
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState('');
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   async function generateAndDownload() {
     setError('');
@@ -73,6 +75,7 @@ export default function InvoicePdfActions({
         regenerate = createdBill.created;
         onInvoiceCreated?.();
       }
+
       if (!targetBillId || !targetBillNumber) throw new Error('Invoice information is unavailable.');
       savePdf(await fetchInvoicePdf(targetBillId, regenerate), targetBillNumber);
     } catch (requestError) {
@@ -85,19 +88,31 @@ export default function InvoicePdfActions({
     }
   }
 
+  function openPreview() {
+    setError('');
+    setPreviewOpen(true);
+  }
+
   return (
     <div className="invoice-pdf-actions">
-      <button
-        type="button"
-        className="primary"
-        disabled={isGenerating}
-        onClick={generateAndDownload}
-      >
-        {isGenerating
-          ? mode === 'create' ? 'Creating…' : 'Preparing…'
-          : mode === 'download' ? 'Download PDF' : mode === 'create' ? 'Create invoice & PDF' : 'Generate PDF'}
+      <button type="button" className="primary" disabled={isGenerating} onClick={openPreview}>
+        {mode === 'download' ? 'Preview & edit' : mode === 'create' ? 'Preview invoice' : 'Preview PDF'}
       </button>
+      {mode === 'download' && (
+        <button type="button" className="secondary" disabled={isGenerating} onClick={generateAndDownload}>
+          {isGenerating ? 'Preparing…' : 'Download PDF'}
+        </button>
+      )}
       {error && <span className="invoice-action-error" role="alert">{error}</span>}
+      {previewOpen && (
+        <InvoicePreviewDialog
+          billId={billId}
+          orderIds={orderId ? [orderId] : undefined}
+          finalizeMode={mode === 'create' ? 'create' : undefined}
+          onFinalized={onInvoiceCreated}
+          onClose={() => setPreviewOpen(false)}
+        />
+      )}
     </div>
   );
 }
