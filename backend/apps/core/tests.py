@@ -595,6 +595,44 @@ class FinancialWorkflowTests(TestCase):
   self.assertEqual(Bill.objects.count(),0)
   self.order.refresh_from_db()
   self.assertEqual(self.order.billing_status,Order.BillingStatus.NOT_BILLED)
+ def test_customer_summary_report_filters_and_groups_unique_customers(self):
+  client=APIClient()
+  client.force_authenticate(user=self.user)
+  response=client.get('/api/reports/',{
+   'report_type':'customer_summary',
+   'from_date':'2026-12-01',
+   'to_date':'2026-12-31',
+   'billing_status':'NOT_BILLED',
+   'source_payment_status':'UNKNOWN',
+  })
+
+  self.assertEqual(response.status_code,200,response.data)
+  table=response.data['tables'][0]
+  self.assertEqual(len(table['rows']),1)
+  row=table['rows'][0]
+  self.assertEqual(row['customer_id'],str(self.customer.id))
+  self.assertEqual(row['orders'],1)
+  self.assertEqual(Decimal(row['total_amount']),Decimal('150.00'))
+  self.assertEqual(Decimal(row['unknown_amount']),Decimal('150.00'))
+ def test_customer_orders_report_respects_editor_filters(self):
+  client=APIClient()
+  client.force_authenticate(user=self.user)
+  response=client.get('/api/reports/',{
+   'report_type':'customer_orders',
+   'customer':str(self.customer.id),
+   'from_date':'2026-12-01',
+   'to_date':'2026-12-31',
+   'billing_status':'NOT_BILLED',
+   'source_payment_status':'UNKNOWN',
+  })
+
+  self.assertEqual(response.status_code,200,response.data)
+  table=response.data['tables'][0]
+  self.assertEqual(len(table['rows']),1)
+  row=table['rows'][0]
+  self.assertEqual(row['order_number'],self.order.order_number)
+  self.assertEqual(row['billing_status'],'NOT_BILLED')
+  self.assertEqual(row['source_payment_status'],'UNKNOWN')
  def test_finalize_marks_exact_order_billed(self):
   bill=finalize_bill(customer=self.customer,order_ids=[self.order.id],start_date=date(2026,12,1),end_date=date(2026,12,31),user=self.user)
   self.order.refresh_from_db(); self.assertEqual(bill.grand_total,Decimal('150.00')); self.assertEqual(self.order.billing_status,'BILLED')

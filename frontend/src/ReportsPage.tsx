@@ -41,6 +41,7 @@ type CustomerOrder = {
 };
 type CustomerOrderResponse = CustomerOrder[] | { results: CustomerOrder[] };
 type CustomerOrderEdit = Pick<CustomerOrder, 'id' | 'order_date' | 'breakfast_amount' | 'lunch_amount' | 'extra_amount' | 'remarks'>;
+type CustomerSummaryRow = Record<string, string | number | null> & { customer_id?: string };
 
 const reportOptions: Array<{ value: ReportType; label: string }> = [
   { value: 'daily', label: 'Daily Business Report' },
@@ -107,6 +108,14 @@ export default function ReportsPage() {
   const [previewToDate, setPreviewToDate] = useState('');
   const [editingPreviewOrder, setEditingPreviewOrder] = useState<CustomerOrderEdit | null>(null);
   const [previewError, setPreviewError] = useState('');
+  const [orderReportDownloading, setOrderReportDownloading] = useState(false);
+  const [orderReportDownloadError, setOrderReportDownloadError] = useState('');
+  const [summaryFromDate, setSummaryFromDate] = useState(today);
+  const [summaryToDate, setSummaryToDate] = useState(today);
+  const [summaryBillingStatus, setSummaryBillingStatus] = useState('ALL');
+  const [summaryPaymentStatus, setSummaryPaymentStatus] = useState('ALL');
+  const [summaryDownloadError, setSummaryDownloadError] = useState('');
+  const [summaryDownloading, setSummaryDownloading] = useState(false);
 
   const customers = useQuery({
     queryKey: ['report-customer-list'],
@@ -147,6 +156,23 @@ export default function ReportsPage() {
   });
   const dateRangeValid = !fromDate || !toDate || fromDate <= toDate;
   const canGenerate = dateRangeValid && (reportType !== 'statement' || Boolean(customer));
+  const summaryDateRangeValid = summaryFromDate <= summaryToDate;
+  const summaryParameters = useMemo(() => {
+    const query = new URLSearchParams({
+      report_type: 'customer_summary',
+      from_date: summaryFromDate,
+      to_date: summaryToDate,
+    });
+    if (summaryBillingStatus !== 'ALL') query.set('billing_status', summaryBillingStatus);
+    if (summaryPaymentStatus !== 'ALL') query.set('source_payment_status', summaryPaymentStatus);
+    return query;
+  }, [summaryFromDate, summaryToDate, summaryBillingStatus, summaryPaymentStatus]);
+  const customerSummary = useQuery({
+    queryKey: ['customer-summary-report', summaryParameters.toString()],
+    queryFn: () => api<ReportData>(`/reports/?${summaryParameters.toString()}`),
+    enabled: !customerId && summaryDateRangeValid,
+  });
+  const customerSummaryRows = (customerSummary.data?.tables[0]?.rows || []) as CustomerSummaryRow[];
   const previewDateRangeValid = !previewFromDate || !previewToDate || previewFromDate <= previewToDate;
   const previewOrders = useQuery({
     queryKey: ['customer-report-orders', customerId, previewBillingStatus, previewPaymentStatus, previewFromDate, previewToDate],
@@ -212,6 +238,82 @@ export default function ReportsPage() {
       const previousMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
       setFromDate(localDate(previousMonth));
       setToDate(localDate(new Date(now.getFullYear(), now.getMonth(), 0)));
+    }
+  }
+
+  async function downloadCustomerOrderReport(format: 'csv' | 'xlsx') {
+    if (!customerId) return;
+    setOrderReportDownloadError('');
+    if (!previewDateRangeValid) {
+      setOrderReportDownloadError('The start date must be on or before the end date.');
+      return;
+    }
+    setOrderReportDownloading(true);
+    try {
+      const query = new URLSearchParams({
+        report_type: 'customer_orders',
+        customer: customerId,
+        from_date: previewFromDate,
+        to_date: previewToDate,
+        file_format: format,
+      });
+      if (previewBillingStatus !== 'ALL') query.set('billing_status', previewBillingStatus);
+      if (previewPaymentStatus !== 'ALL') query.set('source_payment_status', previewPaymentStatus);
+      const headers = new Headers();
+      const token = getToken();
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+      const response = await fetch(`${API_BASE_URL}/reports/export/?${query.toString()}`, { headers });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null) as { detail?: string } | null;
+        throw new Error(data?.detail || `Customer order report failed (${response.status}).`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `customer-order-report.${format}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setOrderReportDownloadError((error as Error).message);
+    } finally {
+      setOrderReportDownloading(false);
+    }
+  }
+
+  async function downloadCustomerSummary(format: 'csv' | 'xlsx' | 'pdf') {
+    setSummaryDownloadError('');
+    if (!summaryDateRangeValid) {
+      setSummaryDownloadError('The start date must be on or before the end date.');
+      return;
+    }
+    setSummaryDownloading(true);
+    try {
+      const query = new URLSearchParams(summaryParameters);
+      query.set('file_format', format);
+      const headers = new Headers();
+      const token = getToken();
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+      const response = await fetch(`${API_BASE_URL}/reports/export/?${query.toString()}`, { headers });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null) as { detail?: string } | null;
+        throw new Error(data?.detail || `Customer summary export failed (${response.status}).`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `customer-summary.${format}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setSummaryDownloadError((error as Error).message);
+    } finally {
+      setSummaryDownloading(false);
     }
   }
 
@@ -425,6 +527,75 @@ export default function ReportsPage() {
           </div>
         </section>
       )}
+      {!customerId && (
+        <section className="panel customer-summary-section">
+          <div className="panel-head">
+            <div>
+              <h2>Unique customer summary</h2>
+              <p>Filter all customers by date, billing status, and payment status. This section is separate from the report generator.</p>
+            </div>
+          </div>
+          <div className="customer-summary-filters">
+            <label>From date<input type="date" value={summaryFromDate} onChange={(event) => setSummaryFromDate(event.target.value)} /></label>
+            <label>To date<input type="date" value={summaryToDate} onChange={(event) => setSummaryToDate(event.target.value)} /></label>
+            <label>Billing status
+              <select value={summaryBillingStatus} onChange={(event) => setSummaryBillingStatus(event.target.value)}>
+                <option value="ALL">All</option>
+                <option value="BILLED">Billed</option>
+                <option value="NOT_BILLED">Unbilled</option>
+              </select>
+            </label>
+            <label>Payment status
+              <select value={summaryPaymentStatus} onChange={(event) => setSummaryPaymentStatus(event.target.value)}>
+                <option value="ALL">All</option>
+                <option value="PAID">Paid</option>
+                <option value="UNPAID">Unpaid</option>
+                <option value="UNKNOWN">Unknown</option>
+              </select>
+            </label>
+          </div>
+          <div className="customer-summary-actions">
+            <button type="button" className="primary" disabled={customerSummary.isFetching||!summaryDateRangeValid} onClick={() => customerSummary.refetch()}>
+              {customerSummary.isFetching ? 'Loading…' : 'Apply filters'}
+            </button>
+            <button type="button" className="secondary" disabled={summaryDownloading||!summaryDateRangeValid} onClick={() => void downloadCustomerSummary('csv')}>CSV</button>
+            <button type="button" className="secondary" disabled={summaryDownloading||!summaryDateRangeValid} onClick={() => void downloadCustomerSummary('xlsx')}>Excel</button>
+          </div>
+          {!summaryDateRangeValid && <div className="alert" role="alert">The start date must be on or before the end date.</div>}
+          {summaryDownloadError && <div className="alert" role="alert">{summaryDownloadError}</div>}
+          {customerSummary.error && <div className="alert" role="alert">{(customerSummary.error as Error).message}</div>}
+          <div className="table-wrap">
+            <table>
+              <thead><tr>
+                <th>Customer</th><th>Customer ID</th><th>Phone</th><th>Area</th><th>Address</th>
+                <th>Orders</th><th>Billed</th><th>Unbilled</th><th>Paid</th><th>Unpaid</th><th>Unknown</th>
+                <th>Total amount</th><th>Paid amount</th><th>Unpaid amount</th>
+              </tr></thead>
+              <tbody>
+                {customerSummary.isLoading ? <tr><td colSpan={14} className="empty">Loading customer summary…</td></tr>
+                  : customerSummaryRows.length ? customerSummaryRows.map((row) => (
+                    <tr key={String(row.customer_id)}>
+                      <td><CustomerLink customerId={String(row.customer_id)}>{String(row.customer || '—')}</CustomerLink></td>
+                      <td>{String(row.customer_code || '—')}</td>
+                      <td>{String(row.phone_number || '—')}</td>
+                      <td>{String(row.area || '—')}</td>
+                      <td>{String(row.address || '—')}</td>
+                      <td>{String(row.orders || 0)}</td>
+                      <td>{String(row.billed_orders || 0)}</td>
+                      <td>{String(row.unbilled_orders || 0)}</td>
+                      <td>{String(row.paid_orders || 0)}</td>
+                      <td>{String(row.unpaid_orders || 0)}</td>
+                      <td>{String(row.unknown_orders || 0)}</td>
+                      <td>{moneyOrText(Number(row.total_amount || 0))}</td>
+                      <td>{moneyOrText(Number(row.paid_amount || 0))}</td>
+                      <td>{moneyOrText(Number(row.unpaid_amount || 0))}</td>
+                    </tr>
+                  )) : <tr><td colSpan={14} className="empty">No customers match these filters.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       {customerId && (
         <section className="panel customer-report-editor">
           <div className="panel-head">
@@ -455,6 +626,12 @@ export default function ReportsPage() {
           {!previewDateRangeValid && <div className="alert" role="alert">The start date must be on or before the end date.</div>}
           {previewError && <div className="alert" role="alert">{previewError}</div>}
           {previewOrders.error && <div className="alert" role="alert">{(previewOrders.error as Error).message}</div>}
+          <div className="customer-order-report-actions">
+            <span>Download the filtered order report separately from the customer account statement.</span>
+            <button type="button" className="secondary" disabled={orderReportDownloading||!previewDateRangeValid} onClick={() => void downloadCustomerOrderReport('csv')}>CSV</button>
+            <button type="button" className="secondary" disabled={orderReportDownloading||!previewDateRangeValid} onClick={() => void downloadCustomerOrderReport('xlsx')}>Excel</button>
+          </div>
+          {orderReportDownloadError && <div className="alert" role="alert">{orderReportDownloadError}</div>}
           <div className="table-wrap">
             <table>
               <thead><tr><th>Order number</th><th>Date</th><th>Breakfast</th><th>Lunch</th><th>Extra</th><th>Remarks</th><th>Total</th><th>Billing</th><th>Payment</th><th>Source</th><th>Actions</th></tr></thead>

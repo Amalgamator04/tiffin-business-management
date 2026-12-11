@@ -342,6 +342,24 @@
   margin-bottom: 16px;
 }
 
+.customer-order-report-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  background: #f8fafc;
+}
+
+.customer-order-report-actions span {
+  flex: 1 1 280px;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
 .customer-report-generator {
   margin-top: 18px;
 }
@@ -374,6 +392,45 @@
 .customer-report-generator-actions {
   justify-content: flex-start;
   margin: 16px 0 0;
+}
+
+.customer-summary-section {
+  margin-top: 24px;
+  border-color: #e8cf63;
+  background: #fff9d6;
+}
+
+.customer-summary-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.customer-summary-filters label {
+  display: grid;
+  gap: 7px;
+  color: var(--color-muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.customer-summary-filters input,
+.customer-summary-filters select {
+  min-width: 0;
+  border: 1px solid #d9c66b;
+  border-radius: 8px;
+  padding: 10px 11px;
+  color: var(--color-text);
+  background: #fffef6;
+  font: inherit;
+}
+
+.customer-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
 }
 
 .customer-report-editor-filters label {
@@ -730,6 +787,7 @@
   .report-summary-grid,
   .report-filters,
   .customer-report-generator-fields,
+  .customer-summary-filters,
   .customer-report-editor-filters,
   .unpaid-page-filters {
     grid-template-columns: minmax(0, 1fr);

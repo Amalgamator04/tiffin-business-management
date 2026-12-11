@@ -763,6 +763,124 @@ def build_report_data(report_type, params):
             ('order_value', 'Order value'), ('bills', 'Bills'), ('billed_amount', 'Billed amount'),
         ], rows)]
 
+    elif report_type == 'customer_orders':
+        title = 'Customer Order Report'
+        if not customer_id:
+            raise ValidationError({'customer': 'Select a customer.'})
+        billing_status = params.get('billing_status', 'ALL').upper()
+        source_payment_status = params.get('source_payment_status', 'ALL').upper()
+        if billing_status not in ('ALL', 'BILLED', 'NOT_BILLED'):
+            raise ValidationError({'billing_status': 'Choose all, billed, or unbilled.'})
+        if source_payment_status not in ('ALL', 'PAID', 'UNPAID', 'UNKNOWN'):
+            raise ValidationError({'source_payment_status': 'Choose all, paid, unpaid, or unknown.'})
+        customer_orders = _order_queryset(start, end, customer_id)
+        if billing_status != 'ALL':
+            customer_orders = customer_orders.filter(billing_status=billing_status)
+        if source_payment_status != 'ALL':
+            customer_orders = customer_orders.filter(source_payment_status=source_payment_status)
+        customer_orders = customer_orders.select_related('customer').order_by('order_date', 'created_at')
+        rows = [{
+            'order_number': order.order_number,
+            'customer': order.customer.display_name or order.customer.name,
+            'customer_code': order.customer.customer_code,
+            'order_date': order.order_date,
+            'breakfast_amount': order.breakfast_amount,
+            'lunch_amount': order.lunch_amount,
+            'extra_amount': order.extra_amount,
+            'total_amount': order.total,
+            'remarks': order.remarks,
+            'billing_status': order.billing_status,
+            'source_payment_status': order.source_payment_status,
+            'entry_source': order.entry_source,
+        } for order in customer_orders]
+        summary = {
+            'customer': rows[0]['customer'] if rows else Customer.objects.get(pk=customer_id).display_name,
+            'orders': len(rows),
+            'total_amount': sum((row['total_amount'] for row in rows), Decimal('0.00')),
+            'billed_orders': sum(1 for row in rows if row['billing_status'] == 'BILLED'),
+            'unbilled_orders': sum(1 for row in rows if row['billing_status'] == 'NOT_BILLED'),
+            'paid_orders': sum(1 for row in rows if row['source_payment_status'] == 'PAID'),
+            'unpaid_orders': sum(1 for row in rows if row['source_payment_status'] == 'UNPAID'),
+        }
+        tables = [_report_table(title, [
+            ('order_number', 'Order number'), ('customer', 'Customer'), ('customer_code', 'Customer ID'),
+            ('order_date', 'Date'), ('breakfast_amount', 'Breakfast'), ('lunch_amount', 'Lunch'),
+            ('extra_amount', 'Extra'), ('total_amount', 'Total'), ('remarks', 'Remarks'),
+            ('billing_status', 'Billing status'), ('source_payment_status', 'Payment status'),
+            ('entry_source', 'Source'),
+        ], rows)]
+
+    elif report_type == 'customer_summary':
+        title = 'Customer Summary Report'
+        billing_status = params.get('billing_status', 'ALL').upper()
+        source_payment_status = params.get('source_payment_status', 'ALL').upper()
+        if billing_status not in ('ALL', 'BILLED', 'NOT_BILLED'):
+            raise ValidationError({'billing_status': 'Choose all, billed, or unbilled.'})
+        if source_payment_status not in ('ALL', 'PAID', 'UNPAID', 'UNKNOWN'):
+            raise ValidationError({'source_payment_status': 'Choose all, paid, unpaid, or unknown.'})
+        summary_orders = _order_queryset(start, end)
+        if billing_status != 'ALL':
+            summary_orders = summary_orders.filter(billing_status=billing_status)
+        if source_payment_status != 'ALL':
+            summary_orders = summary_orders.filter(source_payment_status=source_payment_status)
+        amount = F('breakfast_amount') + F('lunch_amount') + F('extra_amount')
+        grouped = summary_orders.values(
+            'customer_id', 'customer__name', 'customer__display_name',
+            'customer__customer_code', 'customer__phone_number',
+            'customer__area', 'customer__address',
+        ).annotate(
+            orders=Count('id'),
+            billed_orders=Count('id', filter=Q(billing_status='BILLED')),
+            unbilled_orders=Count('id', filter=Q(billing_status='NOT_BILLED')),
+            paid_orders=Count('id', filter=Q(source_payment_status='PAID')),
+            unpaid_orders=Count('id', filter=Q(source_payment_status='UNPAID')),
+            unknown_orders=Count('id', filter=Q(source_payment_status='UNKNOWN')),
+            total_amount=Sum(amount),
+            billed_amount=Sum(amount, filter=Q(billing_status='BILLED')),
+            unbilled_amount=Sum(amount, filter=Q(billing_status='NOT_BILLED')),
+            paid_amount=Sum(amount, filter=Q(source_payment_status='PAID')),
+            unpaid_amount=Sum(amount, filter=Q(source_payment_status='UNPAID')),
+            unknown_amount=Sum(amount, filter=Q(source_payment_status='UNKNOWN')),
+        ).order_by('customer__name', 'customer__customer_code')
+        rows = [{
+            'customer_id': str(row['customer_id']),
+            'customer': row['customer__display_name'] or row['customer__name'],
+            'customer_name': row['customer__name'],
+            'customer_code': row['customer__customer_code'],
+            'phone_number': row['customer__phone_number'],
+            'area': row['customer__area'],
+            'address': row['customer__address'],
+            'orders': row['orders'],
+            'billed_orders': row['billed_orders'],
+            'unbilled_orders': row['unbilled_orders'],
+            'paid_orders': row['paid_orders'],
+            'unpaid_orders': row['unpaid_orders'],
+            'unknown_orders': row['unknown_orders'],
+            'total_amount': _amount(row['total_amount']),
+            'billed_amount': _amount(row['billed_amount']),
+            'unbilled_amount': _amount(row['unbilled_amount']),
+            'paid_amount': _amount(row['paid_amount']),
+            'unpaid_amount': _amount(row['unpaid_amount']),
+            'unknown_amount': _amount(row['unknown_amount']),
+        } for row in grouped]
+        summary = {
+            'customers': len(rows),
+            'orders': sum(row['orders'] for row in rows),
+            'total_amount': sum((row['total_amount'] for row in rows), Decimal('0.00')),
+            'paid_amount': sum((row['paid_amount'] for row in rows), Decimal('0.00')),
+            'unpaid_amount': sum((row['unpaid_amount'] for row in rows), Decimal('0.00')),
+        }
+        tables = [_report_table(title, [
+            ('customer', 'Customer'), ('customer_code', 'Customer ID'), ('phone_number', 'Phone'),
+            ('area', 'Area'), ('address', 'Address'), ('orders', 'Orders'),
+            ('billed_orders', 'Billed orders'), ('unbilled_orders', 'Unbilled orders'),
+            ('paid_orders', 'Paid orders'), ('unpaid_orders', 'Unpaid orders'),
+            ('unknown_orders', 'Unknown orders'), ('total_amount', 'Total amount'),
+            ('billed_amount', 'Billed amount'), ('unbilled_amount', 'Unbilled amount'),
+            ('paid_amount', 'Paid amount'), ('unpaid_amount', 'Unpaid amount'),
+            ('unknown_amount', 'Unknown amount'),
+        ], rows)]
+
     elif report_type in ('billing', 'bill_timeline'):
         title = 'Billing Report' if report_type == 'billing' else 'Bill Payment Timeline'
         timeline = _bill_timeline(
@@ -1159,6 +1277,24 @@ def _report_metric_cards(report):
             ('Orders', summary.get('orders', 0), 'count'),
             ('Order Value', table_total('order_value'), 'money'),
             ('Billed Amount', table_total('billed_amount'), 'money'),
+        ]
+    if report_type == 'customer_orders':
+        return [
+            ('Customer', summary.get('customer', '—'), 'text'),
+            ('Orders', summary.get('orders', 0), 'count'),
+            ('Total Amount', summary.get('total_amount', 0), 'money'),
+            ('Billed Orders', summary.get('billed_orders', 0), 'count'),
+            ('Unbilled Orders', summary.get('unbilled_orders', 0), 'count'),
+            ('Paid Orders', summary.get('paid_orders', 0), 'count'),
+            ('Unpaid Orders', summary.get('unpaid_orders', 0), 'count'),
+        ]
+    if report_type == 'customer_summary':
+        return [
+            ('Customers', summary.get('customers', 0), 'count'),
+            ('Orders', summary.get('orders', 0), 'count'),
+            ('Total Amount', summary.get('total_amount', 0), 'money'),
+            ('Paid Amount', summary.get('paid_amount', 0), 'money'),
+            ('Unpaid Amount', summary.get('unpaid_amount', 0), 'money'),
         ]
     if report_type == 'billing':
         return [
