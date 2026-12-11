@@ -17,7 +17,6 @@ class Command(BaseCommand):
     help='Import historical tiffin workbook data. Defaults to dry-run; pass --commit to write.'
     def add_arguments(self,parser):
         parser.add_argument('workbook'); parser.add_argument('--commit',action='store_true'); parser.add_argument('--create-customers',action='store_true')
-        parser.add_argument('--allow-duplicates',action='store_true')
         parser.add_argument('--daily-orders-only',action='store_true'); parser.add_argument('--created-by')
     def handle(self,*args,**opts):
         path=Path(opts['workbook'])
@@ -73,7 +72,7 @@ class Command(BaseCommand):
                 if len(vals)>=5 and vals[0] and vals[4] not in (None,''):
                     payment_rows.append((rn,str(vals[0]).strip(),vals[1],vals[2],vals[3],vals[4],str(vals[5] or '') if len(vals)>5 else '',vals))
         wb.close()
-        summary={'sheets':wb.sheetnames,'valid_daily_orders':len(orders),'invalid_daily_orders':len(errors),'unique_customer_names_in_orders':len(customer_names),'legacy_bill_rows':len(bill_rows),'legacy_payment_rows':len(payment_rows),'allow_duplicates':opts['allow_duplicates'],'mode':'COMMIT' if opts['commit'] else 'DRY_RUN'}
+        summary={'sheets':wb.sheetnames,'valid_daily_orders':len(orders),'invalid_daily_orders':len(errors),'unique_customer_names_in_orders':len(customer_names),'legacy_bill_rows':len(bill_rows),'legacy_payment_rows':len(payment_rows),'mode':'COMMIT' if opts['commit'] else 'DRY_RUN'}
         self.stdout.write(json.dumps(summary,indent=2,default=str))
         if not opts['commit']: self.stdout.write(self.style.WARNING('Dry run only. Re-run with --commit after reviewing the report.')); return
         batch=ImportBatch.objects.create(filename=path.name,status='PROCESSING',summary=summary,created_by_id=opts.get('created_by'))
@@ -95,9 +94,7 @@ class Command(BaseCommand):
             customer=customer_map.get(name)
             if not customer:
                 ImportError.objects.create(batch=batch,sheet_name='Daily Orders',source_row=rn,error_message='Customer mapping unresolved; no order imported.',source_data={'customer_name':name,'date':str(d),'amounts':[str(x) for x in amounts]}); continue
-            existing=None
-            if not opts['allow_duplicates']:
-                existing=Order.objects.filter(customer=customer,order_date=d,breakfast_amount=amounts[0],lunch_amount=amounts[1],extra_amount=amounts[2],remarks=remarks).first()
+            existing=Order.objects.filter(customer=customer,order_date=d,breakfast_amount=amounts[0],lunch_amount=amounts[1],extra_amount=amounts[2],remarks=remarks).first()
             if existing:
                 if existing.entry_source==Order.Source.IMPORT and not existing.bill_items.exists():
                     if existing.billing_status!=billing_status or existing.source_payment_status!=source_payment_status:

@@ -278,15 +278,14 @@ class DailyOrdersWorkbookImportTests(TestCase):
   self.client=APIClient()
   self.client.force_authenticate(user=self.user)
 
- def workbook_upload(self,paid_status='UNPAID',include_zero_amount_order=False,include_invalid_row=True):
+ def workbook_upload(self,paid_status='UNPAID',include_zero_amount_order=False):
   workbook=Workbook()
   sheet=workbook.active
   sheet.title='Daily Orders'
   sheet.append(['DATE','CUSTOMER NAME','BREAKFAST AMOUNT','LUNCH AMOUNT','EXTRA CHARGES','REMARKS','BILL PREPARED','PAID'])
   sheet.append([date(2026,12,10),'Imported Customer',0,45,5,'Extra meal','NOT BILLED',paid_status])
   sheet.append([date(2026,12,11),'Imported Customer',0,30,0,'','BILLED','PAID'])
-  if include_invalid_row:
-   sheet.append([date(2026,12,11),None,None,25,None,None])
+  sheet.append([date(2026,12,11),None,None,25,None,None])
   if include_zero_amount_order:
    sheet.append([date(2026,12,9),'Zero Amount Customer',None,None,None,'Awaiting amount','NOT BILLED','UNPAID'])
   bills=workbook.create_sheet('Bill Prepared')
@@ -438,20 +437,6 @@ class DailyOrdersWorkbookImportTests(TestCase):
   self.assertEqual(response.data['duplicate_imported_orders_skipped'],2)
   self.assertEqual(response.data['import_errors'],1)
   self.assertEqual(Order.objects.count(),2)
-
- def test_reimport_allows_exact_duplicate_orders_when_requested(self):
-  self.client.post('/api/imports/daily-orders/',{'workbook':self.workbook_upload(include_invalid_row=False)},format='multipart')
-  response=self.client.post(
-   '/api/imports/daily-orders/',
-   {'workbook':self.workbook_upload(include_invalid_row=False),'allow_duplicates':'true'},
-   format='multipart',
-  )
-
-  self.assertEqual(response.status_code,201,response.data)
-  self.assertEqual(response.data['imported_orders'],2)
-  self.assertEqual(response.data['duplicate_imported_orders_skipped'],0)
-  self.assertEqual(response.data['allow_duplicates'],True)
-  self.assertEqual(Order.objects.count(),4)
 
  def test_reimport_refreshes_source_status_for_unbilled_imported_orders(self):
   self.client.post('/api/imports/daily-orders/',{'workbook':self.workbook_upload()},format='multipart')

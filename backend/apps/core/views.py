@@ -256,7 +256,6 @@ class DailyOrdersWorkbookImportView(APIView):
             raise ValidationError({'workbook':'Upload an .xlsx workbook.'})
         if workbook.size>25*1024*1024:
             raise ValidationError({'workbook':'Workbook must be 25 MB or smaller.'})
-        allow_duplicates=str(request.data.get('allow_duplicates','false')).lower() in ('true','1','on','yes')
 
         with tempfile.TemporaryDirectory() as directory:
             temp_path=Path(directory)/f'{uuid.uuid4().hex}.xlsx'
@@ -270,7 +269,6 @@ class DailyOrdersWorkbookImportView(APIView):
                     commit=True,
                     create_customers=True,
                     daily_orders_only=True,
-                    allow_duplicates=allow_duplicates,
                     created_by=str(request.user.pk),
                     stdout=StringIO(),
                 )

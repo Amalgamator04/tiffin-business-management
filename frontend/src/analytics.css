@@ -820,6 +820,22 @@ body,
   box-shadow: inset 3px 0 #D98250;
 }
 
+.duplicate-order-row td {
+  background: #FFF6BF;
+}
+
+.duplicate-order-row td:first-child {
+  box-shadow: inset 3px 0 #D6A700;
+}
+
+.duplicate-warning {
+  display: block;
+  margin-top: 4px;
+  color: #805B00;
+  font-size: 10px;
+  font-weight: 700;
+}
+
 .unbilled-customer-name {
   color: #B85C38;
   font-weight: 700;
