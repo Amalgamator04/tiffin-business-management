@@ -165,6 +165,7 @@ def _bill_timeline(bills, as_of):
         last_payment = payment.get('last_payment')
         rows.append({
             'bill_id': str(bill.id),
+            'customer_id': str(bill.customer_id),
             'record_type': 'Invoice',
             'bill': bill.bill_number,
             'order_reference': '',
@@ -358,6 +359,7 @@ def build_dashboard_data():
     for order in _workbook_unpaid_orders(today):
         unpaid_bill_rows.append({
             'bill_id': f'workbook-order-{order.id}',
+            'customer_id': str(order.customer_id),
             'order_id': str(order.id),
             'record_type': 'Workbook billed order',
             'bill': '',
@@ -401,6 +403,7 @@ def build_dashboard_data():
         order_value=Sum(F('breakfast_amount') + F('lunch_amount') + F('extra_amount')),
     ).order_by('-order_value')[:10]
     top_customers = [{
+        'customer_id': str(row['customer_id']),
         'customer': row['customer__name'],
         'customer_code': row['customer__customer_code'],
         'order_value': str(_amount(row['order_value'])),
@@ -419,6 +422,7 @@ def build_dashboard_data():
     for bill, due in _bill_balances(today):
         if due:
             row = customer_dues.setdefault(bill.customer_id, {
+                'customer_id': str(bill.customer_id),
                 'customer': bill.customer.name,
                 'customer_code': bill.customer.customer_code,
                 'amount': Decimal('0.00'),
@@ -426,6 +430,7 @@ def build_dashboard_data():
             row['amount'] += due
     for order in _workbook_unpaid_orders(today):
         row = customer_dues.setdefault(order.customer_id, {
+            'customer_id': str(order.customer_id),
             'customer': order.customer.name,
             'customer_code': order.customer.customer_code,
             'amount': Decimal('0.00'),

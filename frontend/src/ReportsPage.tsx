@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { API_BASE_URL, api, getToken } from './api';
+import CustomerLink from './CustomerLink';
 
 type ReportType =
   | 'daily'
@@ -16,7 +17,7 @@ type ReportColumn = { key: string; label: string };
 type ReportTable = {
   title: string;
   columns: ReportColumn[];
-  rows: Array<Record<string, string | number | null>>;
+  rows: Array<Record<string, string | number | null> & { customer_id?: string }>;
 };
 type ReportData = {
   title: string;
@@ -86,8 +87,8 @@ export default function ReportsPage() {
   const [downloading, setDownloading] = useState(false);
 
   const customers = useQuery({
-    queryKey: ['customers', customerSearch],
-    queryFn: () => api<CustomerResponse>(`/customers/?search=${encodeURIComponent(customerSearch)}`),
+    queryKey: ['report-customer-list'],
+    queryFn: () => api<CustomerResponse>('/customers/?page_size=1000&ordering=name'),
   });
   const customerRows = useMemo(
     () => (customers.data ? (Array.isArray(customers.data) ? customers.data : customers.data.results) : []),
@@ -98,6 +99,11 @@ export default function ReportsPage() {
     const customerDetails = `${item.name} ${item.display_name} ${item.customer_code}`.toLowerCase();
     return searchTerms.every((term) => customerDetails.includes(term));
   });
+  const customerLookup = useMemo(() => {
+    const byId = new Map(customerRows.map((item) => [item.id, item]));
+    const byNameAndCode = new Map(customerRows.map((item) => [`${item.name}::${item.customer_code}`, item]));
+    return { byId, byNameAndCode };
+  }, [customerRows]);
   const parameters = useMemo(() => {
     const query = new URLSearchParams({ report_type: reportType, from_date: fromDate, to_date: toDate });
     if (customer) query.set('customer', customer);
@@ -111,6 +117,17 @@ export default function ReportsPage() {
   });
   const dateRangeValid = !fromDate || !toDate || fromDate <= toDate;
   const canGenerate = dateRangeValid && (reportType !== 'statement' || Boolean(customer));
+
+  function findCustomer(row: Record<string, string | number | null> & { customer_id?: string }): Customer | undefined {
+    if (row.customer_id) {
+      const found = customerLookup.byId.get(String(row.customer_id));
+      if (found) return found;
+    }
+    const name = String(row.customer || row.customer_name || '');
+    const code = String(row.customer_code || '');
+    return customerLookup.byNameAndCode.get(`${name}::${code}`)
+      || customerRows.find((item) => item.name === name || item.display_name === name);
+  }
 
   function choosePreset(preset: 'today' | 'yesterday' | 'this-month' | 'previous-month') {
     const now = new Date();
@@ -292,7 +309,17 @@ export default function ReportsPage() {
                   <thead><tr>{table.columns.map((column) => <th key={column.key}>{column.label}</th>)}</tr></thead>
                   <tbody>
                     {table.rows.length ? table.rows.map((row, index) => (
-                      <tr key={index}>{table.columns.map((column) => <td key={column.key}>{String(row[column.key] ?? '—')}</td>)}</tr>
+                      <tr key={index}>{table.columns.map((column) => {
+                        const value = String(row[column.key] ?? '—');
+                        const customer = (column.key === 'customer' || column.key === 'customer_name') ? findCustomer(row) : undefined;
+                        return (
+                          <td key={column.key}>
+                            {customer
+                              ? <CustomerLink customerId={customer.id}>{value}</CustomerLink>
+                              : value}
+                          </td>
+                        );
+                      })}</tr>
                     )) : (
                       <tr><td className="empty" colSpan={table.columns.length}>No records in this date range.</td></tr>
                     )}

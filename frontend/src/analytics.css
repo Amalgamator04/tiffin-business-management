@@ -329,6 +329,12 @@
   margin: 0 0 14px;
 }
 
+.customer-link {
+  color: var(--color-primary);
+  font-weight: 700;
+  text-decoration: underline;
+}
+
 .report-note {
   color: #687584;
   font-size: 12px;

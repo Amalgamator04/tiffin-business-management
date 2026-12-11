@@ -14,8 +14,9 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api } from './api';
+import CustomerLink from './CustomerLink';
 
 type DashboardData = {
   total_orders: number;
@@ -35,16 +36,17 @@ type DashboardData = {
     daily_sales_trend: Array<{ date: string; orders: number; sales: string }>;
     monthly_revenue_trend: Array<{ month: string; sales: string; breakfast: string; lunch: string; extra: string }>;
     category_revenue: Array<{ category: string; value: string }>;
-    top_customers: Array<{ customer: string; customer_code: string; order_value: string; orders: number }>;
+    top_customers: Array<{ customer_id: string; customer: string; customer_code: string; order_value: string; orders: number }>;
     billed_vs_unbilled_orders: Array<{ status: string; orders: number; amount: string }>;
   };
   alerts: {
-    customers_with_dues: { count: number; amount: string; items: Array<{ customer: string; customer_code: string; amount: string }> };
+    customers_with_dues: { count: number; amount: string; items: Array<{ customer_id: string; customer: string; customer_code: string; amount: string }> };
     unpaid_bills: {
       count: number;
       amount: string;
       items: Array<{
         bill_id: string;
+        customer_id: string;
         order_id?: string;
         record_type: string;
         bill: string;
@@ -84,6 +86,7 @@ function ChartPanel({ title, children }: { title: string; children: React.ReactN
 }
 
 export default function DashboardPage() {
+  const navigate = useNavigate();
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['dashboard'],
     queryFn: () => api<DashboardData>('/dashboard/'),
@@ -102,6 +105,24 @@ export default function DashboardPage() {
     { title: 'Unbilled orders', value: data.unbilled_orders, note: 'Open billing', to: data.unbilled_orders > 0 ? '/billing' : undefined },
     { title: 'Unbilled amount', value: money(data.unbilled_amount), note: 'Open billing', to: data.unbilled_orders > 0 ? '/billing' : undefined },
   ] : [];
+
+  function customerTick(props: { x?: number; y?: number; payload?: { value?: string }; index?: number }) {
+    const item = props.index === undefined ? undefined : data?.charts.top_customers[props.index];
+    return (
+      <text
+        x={props.x}
+        y={props.y}
+        dy={4}
+        textAnchor="end"
+        fill="#596574"
+        fontSize={10}
+        style={{ cursor: item ? 'pointer' : 'default' }}
+        onClick={() => item && navigate(`/customers/${item.customer_id}`)}
+      >
+        {props.payload?.value}
+      </text>
+    );
+  }
 
   return (
     <>
@@ -162,7 +183,7 @@ export default function DashboardPage() {
                 <BarChart data={data.charts.top_customers} layout="vertical" margin={{ left: 18 }}>
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis type="number" tick={{ fontSize: 10 }} />
-                  <YAxis type="category" dataKey="customer" width={110} tick={{ fontSize: 10 }} />
+                  <YAxis type="category" dataKey="customer" width={110} tick={customerTick} />
                   <Tooltip formatter={(value) => money(String(value))} />
                   <Bar dataKey="order_value" name="Order value" fill="#78845A" />
                 </BarChart>
@@ -198,7 +219,7 @@ export default function DashboardPage() {
               <div className="due-list">
                 <b>Customers with highest outstanding balances</b>
                 {data.alerts.customers_with_dues.items.map((item) => (
-                  <div key={item.customer_code}><span>{item.customer} · {item.customer_code}</span><strong>{money(item.amount)}</strong></div>
+                  <div key={item.customer_code}><span><CustomerLink customerId={item.customer_id}>{item.customer} · {item.customer_code}</CustomerLink></span><strong>{money(item.amount)}</strong></div>
                 ))}
               </div>
             )}
@@ -218,7 +239,7 @@ export default function DashboardPage() {
                       <td>{bill.bill_date}</td>
                       <td>{bill.record_type==='Workbook billed order'?'Excel row':'Invoice'}</td>
                       <td>{bill.record_type==='Workbook billed order'?bill.order_reference:bill.bill}</td>
-                      <td>{bill.customer} · {bill.customer_code}</td>
+                      <td><CustomerLink customerId={bill.customer_id}>{bill.customer} · {bill.customer_code}</CustomerLink></td>
                       <td>{money(bill.bill_amount)}</td>
                       <td>{money(bill.paid_amount)}</td>
                       <td><strong>{money(bill.balance_due)}</strong></td>

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
 import InvoicePdfActions from './InvoicePdfActions';
 import BillPaymentAction from './BillPaymentAction';
+import CustomerLink from './CustomerLink';
 
 type ReportRow = Record<string, string | number | null>;
 type OutstandingReport = {
@@ -107,7 +108,7 @@ export default function UnpaidBillsPage() {
                 </tr></thead>
                 <tbody>{filteredCustomers.length ? filteredCustomers.map((row) => (
                   <tr key={String(row.customer_id)}>
-                    <td>{text(row.customer)}</td>
+                    <td><CustomerLink customerId={String(row.customer_id)}>{text(row.customer)}</CustomerLink></td>
                     <td>{text(row.customer_code)}</td>
                     <td>{text(row.phone_number)}</td>
                     <td>{text(row.area)}</td>
@@ -139,7 +140,7 @@ export default function UnpaidBillsPage() {
                     <td>{text(row.bill_date)}</td>
                     <td>{text(row.record_type)}</td>
                     <td>{text(row.record_type === 'Workbook billed order' ? row.order_reference : row.bill)}</td>
-                    <td>{text(row.customer)}</td>
+                    <td><CustomerLink customerId={String(row.customer_id)}>{text(row.customer)}</CustomerLink></td>
                     <td>{text(row.customer_code)}</td>
                     <td>{text(row.phone_number)}</td>
                     <td>{text(row.area)}</td>

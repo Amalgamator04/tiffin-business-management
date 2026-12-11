@@ -127,6 +127,8 @@ class FinalizeBillSerializer(serializers.Serializer):
 class PaymentAllocationSerializer(serializers.ModelSerializer):
     class Meta: model=PaymentAllocation; fields='__all__'; read_only_fields=('id','created_at','created_by')
 class PaymentSerializer(serializers.ModelSerializer):
+    customer_name=serializers.CharField(source='customer.name',read_only=True)
+    customer_code=serializers.CharField(source='customer.customer_code',read_only=True)
     allocations=PaymentAllocationSerializer(many=True,read_only=True); allocated_amount=serializers.DecimalField(max_digits=12,decimal_places=2,read_only=True); unallocated_amount=serializers.DecimalField(max_digits=12,decimal_places=2,read_only=True)
     class Meta: model=Payment; fields='__all__'; read_only_fields=('id','payment_number','created_at','updated_at','received_by')
     def validate_amount(self,value):

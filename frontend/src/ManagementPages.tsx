@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pencil, Plus, X } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from './api';
 import InvoicePdfActions from './InvoicePdfActions';
 
@@ -87,6 +87,8 @@ function emptyOrder(): OrderForm {
 
 export function CustomerManagement() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const { customerId } = useParams();
   const [form, setForm] = useState<CustomerForm>(emptyCustomer);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -96,6 +98,11 @@ export function CustomerManagement() {
     queryKey: ['customers', search],
     queryFn: () => api<ListResponse<CustomerRecord>>(`/customers/?search=${encodeURIComponent(search)}`),
   });
+  const selectedCustomer = useQuery({
+    queryKey: ['customer', customerId],
+    queryFn: () => api<CustomerRecord>(`/customers/${customerId}/`),
+    enabled: Boolean(customerId),
+  });
   const rows = listItems(customers.data);
   const filteredRows = rows.filter((customer) =>
     [customer.name, customer.display_name, customer.customer_code, customer.phone_number]
@@ -104,7 +111,13 @@ export function CustomerManagement() {
       .includes(search.toLowerCase()),
   );
 
+  useEffect(() => {
+    if (!selectedCustomer.data) return;
+    startEdit(selectedCustomer.data);
+  }, [selectedCustomer.data]);
+
   function startCreate() {
+    navigate('/customers');
     setForm(emptyCustomer());
     setEditingId(null);
     setFeedback(null);
@@ -133,6 +146,7 @@ export function CustomerManagement() {
     setEditingId(null);
     setFormOpen(false);
     setFeedback(null);
+    navigate('/customers');
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -286,7 +300,7 @@ export function CustomerManagement() {
               <tbody>
                 {filteredRows.length ? filteredRows.map((customer) => (
                   <tr key={customer.id}>
-                    <td><b>{customer.display_name || customer.name}</b>{customer.distinguishing_label && <small className="muted"> · {customer.distinguishing_label}</small>}</td>
+                    <td><Link className="customer-link" to={`/customers/${customer.id}`}><b>{customer.display_name || customer.name}</b></Link>{customer.distinguishing_label && <small className="muted"> · {customer.distinguishing_label}</small>}</td>
                     <td>{customer.customer_code}</td>
                     <td>{customer.phone_number || '—'}</td>
                     <td><span className={`pill ${customer.is_active ? 'green-pill' : 'amber-pill'}`}>{customer.is_active ? 'Active' : 'Inactive'}</span></td>
@@ -592,7 +606,7 @@ export function OrderManagement() {
                   const source = order.entry_source === 'IMPORT' ? 'Excel' : order.entry_source === 'MANUAL' ? 'Manual' : order.entry_source;
                   return (
                     <tr key={order.id}>
-                      <td>{order.customer_name}</td>
+                      <td><Link className="customer-link" to={`/customers/${order.customer}`}>{order.customer_name}</Link></td>
                       <td>{order.order_date}</td>
                       <td>{money(order.breakfast_amount)}</td>
                       <td>{money(order.lunch_amount)}</td>
