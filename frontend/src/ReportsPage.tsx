@@ -259,7 +259,7 @@ export default function ReportsPage() {
             : 'Filter, review, export and print business reports.'}</p>
         </div>
       </div>
-      <section className="panel report-filters">
+      {!customerId && <section className="panel report-filters">
         <label>
           Report
           <select value={reportType} onChange={(event) => setReportType(event.target.value as ReportType)}>
@@ -342,9 +342,9 @@ export default function ReportsPage() {
           <button type="button" className="secondary" onClick={() => choosePreset('this-month')}>This month</button>
           <button type="button" className="secondary" onClick={() => choosePreset('previous-month')}>Previous month</button>
         </div>
-      </section>
+      </section>}
 
-      <div className="report-actions">
+      {!customerId && <div className="report-actions">
         <button className="primary" type="button" disabled={!canGenerate||report.isFetching} onClick={() => report.refetch()}>
           {report.isFetching ? 'Generating…' : 'Generate report'}
         </button>
@@ -352,7 +352,7 @@ export default function ReportsPage() {
         <button className="secondary" type="button" disabled={downloading||!canGenerate} onClick={() => download('xlsx')}>Excel</button>
         <button className="secondary" type="button" disabled={downloading||!canGenerate} onClick={() => download('csv')}>CSV</button>
         <button className="secondary" type="button" onClick={() => window.print()}>Print</button>
-      </div>
+      </div>}
       {downloadError && <div className="alert" role="alert">{downloadError}</div>}
       {!dateRangeValid && <div className="alert" role="alert">The start date must be on or before the end date.</div>}
       {reportType === 'statement' && !customer && (
@@ -402,6 +402,28 @@ export default function ReportsPage() {
           ))}
           {report.data.summary.note && <div className="panel report-note">{String(report.data.summary.note)}</div>}
         </div>
+      )}
+      {customerId && (
+        <section className="panel customer-report-generator">
+          <div className="panel-head">
+            <div>
+              <h2>Customer report generator</h2>
+              <p>Generate this customer’s report separately from the main Reports page.</p>
+            </div>
+          </div>
+          <div className="customer-report-generator-fields">
+            <label>From<input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} /></label>
+            <label>To<input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} /></label>
+          </div>
+          <div className="report-actions customer-report-generator-actions">
+            <button className="primary" type="button" disabled={!canGenerate||report.isFetching} onClick={() => report.refetch()}>
+              {report.isFetching ? 'Generating…' : 'Generate customer report'}
+            </button>
+            <button className="secondary" type="button" disabled={downloading||!canGenerate} onClick={() => download('pdf')}>PDF</button>
+            <button className="secondary" type="button" disabled={downloading||!canGenerate} onClick={() => download('xlsx')}>Excel</button>
+            <button className="secondary" type="button" disabled={downloading||!canGenerate} onClick={() => download('csv')}>CSV</button>
+          </div>
+        </section>
       )}
       {customerId && (
         <section className="panel customer-report-editor">
