@@ -485,7 +485,7 @@ export function OrderManagement() {
               checked={allowDuplicates}
               onChange={(event) => setAllowDuplicates(event.target.checked)}
             />
-            Allow duplicate rows
+            <span>Allow duplicate rows</span>
           </label>
           <div className="wide form-footer">
             <button className="primary" type="submit" disabled={!workbook || isImporting}>
