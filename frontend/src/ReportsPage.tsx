@@ -252,7 +252,12 @@ export default function ReportsPage() {
   return (
     <>
       <div className="page-heading">
-        <div><h1>Reports</h1><p>Filter, review, export and print business reports.</p></div>
+        <div>
+          <h1>{customerId ? 'Customer report' : 'Reports'}</h1>
+          <p>{customerId
+            ? 'Generate the selected customer report, review its details, and edit customer orders.'
+            : 'Filter, review, export and print business reports.'}</p>
+        </div>
       </div>
       <section className="panel report-filters">
         <label>
