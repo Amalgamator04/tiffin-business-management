@@ -85,6 +85,15 @@ function Billing(){
     :`${item.customer_name} ${item.customer_code}`.toLowerCase().includes(normalizedCustomerSearch),
   );
   const customerOrders=billingOrders;
+  const orderKeyCounts=new Map<string,number>();
+  customerOrders.forEach((order)=>{
+    const key=JSON.stringify([order.order_date,order.breakfast_amount,order.lunch_amount,order.extra_amount,order.remarks]);
+    orderKeyCounts.set(key,(orderKeyCounts.get(key)||0)+1);
+  });
+  const duplicateOrderIds=new Set(customerOrders.filter((order)=>{
+    const key=JSON.stringify([order.order_date,order.breakfast_amount,order.lunch_amount,order.extra_amount,order.remarks]);
+    return (orderKeyCounts.get(key)||0)>1;
+  }).map((order)=>order.id));
   const unbilledOrders=customerOrders.filter((order)=>order.billing_status==='NOT_BILLED');
   const visibleOrderIds=new Set(unbilledOrders.map((order)=>order.id));
   const selectedOrderIds=selectedOrders.filter((id)=>visibleOrderIds.has(id));
@@ -302,16 +311,15 @@ function Billing(){
             const isEditing=editingOrder?.id===order.id;
             const total=Number(isEditing?editingOrder.breakfast_amount:order.breakfast_amount)+Number(isEditing?editingOrder.lunch_amount:order.lunch_amount)+Number(isEditing?editingOrder.extra_amount:order.extra_amount);
             const isUnbilled=order.billing_status==='NOT_BILLED';
-            const duplicateKey=JSON.stringify([order.order_date,Number(order.breakfast_amount),Number(order.lunch_amount),Number(order.extra_amount),order.remarks]);
-            const isDuplicate=customerOrders.some((candidate)=>candidate.id!==order.id&&JSON.stringify([candidate.order_date,Number(candidate.breakfast_amount),Number(candidate.lunch_amount),Number(candidate.extra_amount),candidate.remarks])===duplicateKey);
+            const isDuplicate=duplicateOrderIds.has(order.id);
             const paidClass=order.source_payment_status==='PAID'?'green-pill':order.source_payment_status==='UNPAID'?'amber-pill':'';
-            return <tr key={order.id} className={isDuplicate?'duplicate-order-row':isUnbilled?'unbilled-order-row':''}>
+            return <tr key={order.id} className={`${isDuplicate?'duplicate-order-row ':''}${isUnbilled?'unbilled-order-row':''}`}>
               <td>{isUnbilled?<input aria-label={`Select order ${order.id}`} type="checkbox" disabled={isEditing} checked={selectedOrderIds.includes(order.id)} onChange={()=>toggleOrder(order.id)}/>:<span className="muted">Locked</span>}</td>
               <td>{isEditing?<input aria-label="Order date" type="date" value={editingOrder.order_date} onChange={(event)=>setEditingOrder({...editingOrder,order_date:event.target.value})}/>:order.order_date}</td>
               <td>{isEditing?<input aria-label="Breakfast amount" type="number" min="0" step="0.01" value={editingOrder.breakfast_amount} onChange={(event)=>setEditingOrder({...editingOrder,breakfast_amount:event.target.value})}/>:money(order.breakfast_amount)}</td>
               <td>{isEditing?<input aria-label="Lunch amount" type="number" min="0" step="0.01" value={editingOrder.lunch_amount} onChange={(event)=>setEditingOrder({...editingOrder,lunch_amount:event.target.value})}/>:money(order.lunch_amount)}</td>
               <td>{isEditing?<input aria-label="Extra amount" type="number" min="0" step="0.01" value={editingOrder.extra_amount} onChange={(event)=>setEditingOrder({...editingOrder,extra_amount:event.target.value})}/>:money(order.extra_amount)}</td>
-              <td>{isEditing?<><input aria-label="Remarks" value={editingOrder.remarks} onChange={(event)=>setEditingOrder({...editingOrder,remarks:event.target.value})}/>{isDuplicate&&<span className="duplicate-warning">Could be duplicate</span>}</>:<>{order.remarks||'—'}{isDuplicate&&<span className="duplicate-warning">Could be duplicate</span>}</>}</td>
+              <td>{isEditing?<input aria-label="Remarks" value={editingOrder.remarks} onChange={(event)=>setEditingOrder({...editingOrder,remarks:event.target.value})}/>:order.remarks||'—'}{isDuplicate&&<span className="duplicate-warning">Could be duplicate</span>}</td>
               <td>{money(total)}</td>
               <td>{isUnbilled?<span className="pill unbilled-pill">NOT BILLED</span>:<span className="billed-status"><span className="billed-status-dot" aria-hidden="true"/>Already billed</span>}</td>
               <td><span className={`pill ${paidClass}`}>{order.source_payment_status==='UNKNOWN'?'Not in sheet':order.source_payment_status}</span></td>

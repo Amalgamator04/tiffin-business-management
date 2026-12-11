@@ -821,18 +821,17 @@ body,
 }
 
 .duplicate-order-row td {
-  background: #FFF6BF;
-}
-
-.duplicate-order-row td:first-child {
-  box-shadow: inset 3px 0 #D6A700;
+  background: #FFF4BF;
 }
 
 .duplicate-warning {
-  display: block;
-  margin-top: 4px;
-  color: #805B00;
-  font-size: 10px;
+  display: inline-block;
+  margin-left: 8px;
+  padding: 4px 7px;
+  border-radius: 20px;
+  color: #705900;
+  background: #FFE68A;
+  font-size: 9px;
   font-weight: 700;
 }
 
