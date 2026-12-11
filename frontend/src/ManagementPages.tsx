@@ -320,6 +320,7 @@ export function OrderManagement() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
   const [workbook, setWorkbook] = useState<File | null>(null);
+  const [allowDuplicates, setAllowDuplicates] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const customers = useQuery({
     queryKey: ['customers', 'order-select'],
@@ -416,6 +417,7 @@ export function OrderManagement() {
     try {
       const upload = new FormData();
       upload.append('workbook', workbook);
+      upload.append('allow_duplicates', String(allowDuplicates));
       const summary = await api<{
         imported_orders: number;
         updated_imported_orders: number;
@@ -439,6 +441,7 @@ export function OrderManagement() {
         queryClient.invalidateQueries({ queryKey: ['unbilled-customer-summary'] }),
       ]);
       setWorkbook(null);
+      setAllowDuplicates(false);
       formElement.reset();
       setFeedback({
         error: false,
@@ -475,6 +478,14 @@ export function OrderManagement() {
               accept=".xlsx"
               onChange={(event) => setWorkbook(event.target.files?.[0] ?? null)}
             />
+          </label>
+          <label className="checkbox-field wide">
+            <input
+              type="checkbox"
+              checked={allowDuplicates}
+              onChange={(event) => setAllowDuplicates(event.target.checked)}
+            />
+            Allow duplicate rows
           </label>
           <div className="wide form-footer">
             <button className="primary" type="submit" disabled={!workbook || isImporting}>
